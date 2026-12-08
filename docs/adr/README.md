@@ -1,0 +1,10 @@
+# Architecture decision records
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-java-core.md) | Java core, TypeScript only for the web front end | Accepted |
+| [0002](0002-no-server-in-phase-1.md) | No server in phase 1, Git as the database | Accepted |
+| [0003](0003-editor-integration-over-stateless-http.md) | Monaco over stateless HTTP, no LSP in the browser | Proposed, pending a spike |
+| [0004](0004-kstd-as-inspiration-only.md) | KSTD as inspiration only | Accepted |
+| [0005](0005-evidence-storage-by-level.md) | Evidence storage by level | Accepted |
+| [0006](0006-maven-and-jdk-21.md) | Maven and JDK 21 | Provisional |

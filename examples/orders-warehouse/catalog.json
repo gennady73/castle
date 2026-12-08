@@ -1,0 +1,12 @@
+{
+  "generatedAt": "2026-12-08T00:00:00Z",
+  "teams": [
+    { "id": "team-orders", "name": "Orders", "prefixes": ["orders."], "members": ["olivia", "omar"] },
+    { "id": "team-warehouse", "name": "Warehouse", "prefixes": ["warehouse."], "members": ["wen", "will"] },
+    { "id": "security-reviewers", "name": "Security reviewers", "prefixes": [], "members": ["sam"] }
+  ],
+  "topics": [
+    { "name": "orders.order-created.v1", "owner": "team-orders", "partitions": 12, "classification": "internal" }
+  ],
+  "subjects": ["orders.order-created.v1-value"]
+}

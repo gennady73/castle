@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=../../schema/castle-model.schema.json
+asyncapi: 3.0.0
+info:
+  title: orders-service
+  version: 1.0.0
+  description: Accepts customer orders and publishes one event per accepted order.
+  x-castle-owner: team-orders
+  x-castle-environment: prod
+channels:
+  orderCreated:
+    address: orders.order-created.v1
+    x-castle-purpose: One event per accepted customer order, for fulfilment and billing.
+    x-castle-classification: internal
+    x-castle-overrides:
+      partitions: 12
+      replicas: 3
+      retention.ms: 604800000
+    messages:
+      orderCreated:
+        payload:
+          schemaFormat: application/vnd.apache.avro;version=1.9.0
+          schema:
+            $ref: ./schemas/order-created-v1.avsc
+operations:
+  publishOrderCreated:
+    action: send
+    channel:
+      $ref: '#/channels/orderCreated'
+    x-castle-rates:
+      messagesPerSecond: 200
+      avgMessageBytes: 1024
+      peakFactor: 3
+    x-castle-access:
+      principal: orders-service

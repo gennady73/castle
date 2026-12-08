@@ -1,0 +1,66 @@
+package io.github.gennady73.castle;
+
+import io.github.gennady73.castle.approval.ApprovalEvaluator;
+import io.github.gennady73.castle.approval.ApprovalResult;
+import io.github.gennady73.castle.approval.Approvals;
+import io.github.gennady73.castle.catalog.Catalog;
+import io.github.gennady73.castle.complete.CompletionItem;
+import io.github.gennady73.castle.complete.Completer;
+import io.github.gennady73.castle.diagram.MermaidRenderer;
+import io.github.gennady73.castle.diagram.View;
+import io.github.gennady73.castle.model.AsyncApiReader;
+import io.github.gennady73.castle.model.CastleModel;
+import io.github.gennady73.castle.model.ModelDocument;
+import io.github.gennady73.castle.model.YamlLoader;
+import io.github.gennady73.castle.policy.PolicyEngine;
+import io.github.gennady73.castle.policy.Profile;
+import io.github.gennady73.castle.policy.Verdict;
+import java.util.List;
+
+/**
+ * The core API. Every surface (CLI, CI, a future HTTP endpoint for the web editor, a future
+ * language server) calls these functions and nothing else. They are pure: inputs in, result out,
+ * no network and no files.
+ */
+public final class Castle {
+
+    public static final String VERSION = "0.1.0-SNAPSHOT";
+
+    private final PolicyEngine engine;
+
+    public Castle() {
+        this(new PolicyEngine());
+    }
+
+    public Castle(PolicyEngine engine) {
+        this.engine = engine;
+    }
+
+    /** The request check. */
+    public Verdict check(String modelName, String modelText, Profile profile, Catalog catalog) {
+        ModelDocument doc = YamlLoader.load(modelText);
+        return engine.check(modelName, doc, profile, catalog);
+    }
+
+    /** Whether the approvals given so far satisfy the verdict. The requester never counts. */
+    public ApprovalResult approvals(Verdict verdict, Approvals approvals, Catalog catalog) {
+        return ApprovalEvaluator.evaluate(verdict, approvals, catalog);
+    }
+
+    /** Value completion at a 1-based line and column. Works on text that is not valid YAML yet. */
+    public List<CompletionItem> complete(String modelText, int line, int column, Profile profile, Catalog catalog) {
+        return Completer.complete(modelText, line, column, profile, catalog);
+    }
+
+    /** A Mermaid diagram of the model. With a base model, additions and removals are marked. */
+    public String diagram(String modelText, String baseModelText, View view, Catalog catalog) {
+        CastleModel model = AsyncApiReader.read(modelText).model();
+        CastleModel base = baseModelText == null ? null : AsyncApiReader.read(baseModelText).model();
+        return MermaidRenderer.render(model, base, view, catalog);
+    }
+
+    /** The model hash that evidence is tied to. */
+    public String hash(String modelText) {
+        return AsyncApiReader.read(modelText).model().hash();
+    }
+}

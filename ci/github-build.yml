@@ -1,0 +1,33 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build and test
+        run: mvn -B verify
+      - name: Run the example scenario
+        working-directory: examples/orders-warehouse
+        run: |
+          castle() { java -jar ../../castle-cli/target/castle.jar "$@"; }
+          set +e
+          castle check warehouse-service.asyncapi.yaml --profile profile.yaml --catalog catalog.json --out target/verdict.json
+          test $? -eq 3 || { echo "expected NEEDS_APPROVAL (exit 3)"; exit 1; }
+          set -e
+          castle approvals --verdict target/verdict.json --approvals approvals-owner.json --catalog catalog.json
+          castle diagram warehouse-service.asyncapi.yaml --base warehouse-service.base.asyncapi.yaml \
+            --view decisions --catalog catalog.json --markdown >> "$GITHUB_STEP_SUMMARY"

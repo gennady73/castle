@@ -1,0 +1,309 @@
+package io.github.gennady73.castle.policy;
+
+import io.github.gennady73.castle.Castle;
+import io.github.gennady73.castle.catalog.Catalog;
+import io.github.gennady73.castle.model.AsyncApiReader;
+import io.github.gennady73.castle.model.CastleModel;
+import io.github.gennady73.castle.model.Extensions;
+import io.github.gennady73.castle.model.Finding;
+import io.github.gennady73.castle.model.ModelDocument;
+import io.github.gennady73.castle.model.Pointers;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * The request check. A pure function of the model, the organization profile, the catalog
+ * snapshot and the control catalogue:
+ *
+ * <pre>
+ * level    = max(profile.default, requested level, every raise_if rule the model matches)
+ * required = controls with level &lt;= level that run at request time
+ * machine controls fail  -&gt; FAIL
+ * human controls apply   -&gt; NEEDS_APPROVAL with the list of approvals
+ * otherwise              -&gt; PASS
+ * </pre>
+ */
+public final class PolicyEngine {
+
+    private final ControlCatalogue catalogue;
+
+    public PolicyEngine(ControlCatalogue catalogue) {
+        this.catalogue = catalogue;
+    }
+
+    public PolicyEngine() {
+        this(ControlCatalogue.builtIn());
+    }
+
+    public Verdict check(String modelName, ModelDocument doc, Profile profile, Catalog catalog) {
+        AsyncApiReader.Result read = AsyncApiReader.read(doc);
+        Context ctx = new Context(doc, read.model(), profile, catalog);
+
+        List<String> reasons = new ArrayList<>();
+        int level = computeLevel(ctx, reasons);
+
+        List<Verdict.ControlResult> results = new ArrayList<>();
+        List<Verdict.RequiredApproval> approvals = new ArrayList<>();
+        for (Control control : catalogue.upTo(level)) {
+            if (control.id().equals("model-valid")) {
+                results.add(result(control, read.findings(), null));
+                continue;
+            }
+            if (control.runsAtApproval()) {
+                results.add(new Verdict.ControlResult(control.id(), control.intent(), control.level(), control.by(),
+                        Verdict.Status.AT_APPROVAL, List.of(), null));
+                continue;
+            }
+            if (!control.runsAtRequest()) {
+                continue; // scheduled runtime controls are not part of the request check
+            }
+            if (control.isMachine()) {
+                List<Finding> findings = new ArrayList<>();
+                String evidence = runMachine(control, ctx, findings);
+                results.add(result(control, findings, evidence));
+            } else if (control.isHuman()) {
+                List<Verdict.RequiredApproval> needed = humanRequirements(control, ctx);
+                approvals.addAll(needed);
+                results.add(new Verdict.ControlResult(control.id(), control.intent(), control.level(), control.by(),
+                        needed.isEmpty() ? Verdict.Status.NOT_APPLICABLE : Verdict.Status.NEEDS_APPROVAL,
+                        List.of(), null));
+            }
+        }
+
+        boolean failed = results.stream().anyMatch(r -> r.status() == Verdict.Status.FAIL);
+        Verdict.Outcome outcome = failed ? Verdict.Outcome.FAIL
+                : approvals.isEmpty() ? Verdict.Outcome.PASS : Verdict.Outcome.NEEDS_APPROVAL;
+        return new Verdict(Castle.VERSION, modelName, read.model().hash(), outcome, level,
+                List.copyOf(reasons), List.copyOf(results), List.copyOf(approvals));
+    }
+
+    private static Verdict.ControlResult result(Control control, List<Finding> findings, String evidence) {
+        return new Verdict.ControlResult(control.id(), control.intent(), control.level(), control.by(),
+                findings.isEmpty() ? Verdict.Status.PASS : Verdict.Status.FAIL, List.copyOf(findings), evidence);
+    }
+
+    // ---------------------------------------------------------------------------------- level
+
+    static int computeLevel(Context ctx, List<String> reasons) {
+        int level = ctx.profile.defaultLevel();
+        reasons.add("profile default: " + level);
+        Integer requested = ctx.model.info().requestedLevel();
+        if (requested != null && requested > level) {
+            level = requested;
+            reasons.add("requested in the model (x-castle-level): " + requested);
+        }
+        for (Profile.RaiseRule rule : ctx.profile.raiseIf()) {
+            if (rule.level() > 0 && matches(rule, ctx)) {
+                reasons.add("raised by " + rule.describe() + ": " + rule.level());
+                level = Math.max(level, rule.level());
+            }
+        }
+        return Math.min(level, 5);
+    }
+
+    private static boolean matches(Profile.RaiseRule rule, Context ctx) {
+        for (Map.Entry<String, String> cond : rule.when().entrySet()) {
+            boolean ok = switch (cond.getKey()) {
+                case "environment", "env" -> cond.getValue().equals(ctx.model.info().environment());
+                case "classification" -> ctx.classifications().contains(cond.getValue());
+                case "owner" -> cond.getValue().equals(ctx.model.info().owner());
+                default -> false;
+            };
+            if (!ok) {
+                return false;
+            }
+        }
+        return !rule.when().isEmpty();
+    }
+
+    // -------------------------------------------------------------------------- machine checks
+
+    private static String runMachine(Control control, Context ctx, List<Finding> out) {
+        switch (control.id()) {
+            case "capacity-limits" -> capacityLimits(ctx, out);
+            case "owner-exists" -> ownerExists(ctx, out);
+            case "naming-prefix" -> namingPrefix(ctx, out);
+            case "request-recorded" -> {
+                return ctx.model.hash();
+            }
+            case "purpose-and-schema" -> purposeAndSchema(ctx, out);
+            case "classification-declared" -> classificationDeclared(ctx, out);
+            default -> out.add(new Finding("Castle has no implementation for machine control '" + control.id() + "'",
+                    "", ctx.doc.rangeOf("")));
+        }
+        return null;
+    }
+
+    private static void capacityLimits(Context ctx, List<Finding> out) {
+        Profile.Limits limits = ctx.profile.limits();
+        for (CastleModel.Channel ch : ctx.ownedChannels()) {
+            String base = Pointers.child(ch.pointer(), Extensions.OVERRIDES);
+            limit(ctx, out, ch, base, "partitions", limits.maxPartitions(), "partitions");
+            limit(ctx, out, ch, base, "retention.ms", limits.maxRetentionMs(), "retention.ms");
+            limit(ctx, out, ch, base, "replicas", limits.maxReplicas(), "replicas");
+        }
+    }
+
+    private static void limit(Context ctx, List<Finding> out, CastleModel.Channel ch, String base, String key,
+            Long max, String label) {
+        Object v = ch.overrides().get(key);
+        if (max == null || v == null) {
+            return;
+        }
+        String pointer = Pointers.child(base, key);
+        if (!(v instanceof Number n)) {
+            out.add(new Finding(label + " on '" + ch.address() + "' must be a number", pointer, ctx.doc.rangeOf(pointer)));
+        } else if (n.longValue() > max) {
+            out.add(new Finding(label + " " + n + " on '" + ch.address() + "' is over the limit of " + max,
+                    pointer, ctx.doc.rangeOf(pointer)));
+        }
+    }
+
+    private static void ownerExists(Context ctx, List<Finding> out) {
+        String owner = ctx.model.info().owner();
+        String pointer = Pointers.child("/info", Extensions.OWNER);
+        if (owner == null) {
+            out.add(new Finding("x-castle-owner is missing: name the team that owns this service",
+                    "/info", ctx.doc.rangeOf("/info")));
+        } else if (ctx.catalog.team(owner).isEmpty()) {
+            out.add(new Finding("Owner team '" + owner + "' does not exist in the catalog", pointer, ctx.doc.rangeOf(pointer)));
+        }
+    }
+
+    private static void namingPrefix(Context ctx, List<Finding> out) {
+        Optional<Catalog.Team> team = Optional.ofNullable(ctx.model.info().owner()).flatMap(ctx.catalog::team);
+        if (team.isEmpty() || team.get().prefixes().isEmpty()) {
+            return; // owner-exists reports a missing owner; a team without prefixes has no naming rule
+        }
+        for (CastleModel.Channel ch : ctx.ownedChannels()) {
+            if (ch.address() == null) {
+                continue;
+            }
+            boolean ok = team.get().prefixes().stream().anyMatch(ch.address()::startsWith);
+            if (!ok) {
+                String pointer = Pointers.child(ch.pointer(), "address");
+                out.add(new Finding("Topic '" + ch.address() + "' is outside the owner's prefixes "
+                        + team.get().prefixes(), pointer, ctx.doc.rangeOf(pointer)));
+            }
+        }
+    }
+
+    private static void purposeAndSchema(Context ctx, List<Finding> out) {
+        for (CastleModel.Channel ch : ctx.ownedChannels()) {
+            if (ch.purpose() == null) {
+                out.add(new Finding("Topic '" + ch.address() + "' has no x-castle-purpose", ch.pointer(),
+                        ctx.doc.rangeOf(ch.pointer())));
+            }
+            if (ch.messages().isEmpty()) {
+                out.add(new Finding("Topic '" + ch.address() + "' declares no messages", ch.pointer(),
+                        ctx.doc.rangeOf(ch.pointer())));
+            }
+            for (CastleModel.Message m : ch.messages()) {
+                if (!m.hasPayload()) {
+                    out.add(new Finding("Message '" + m.id() + "' on '" + ch.address() + "' has no payload schema",
+                            m.pointer(), ctx.doc.rangeOf(m.pointer())));
+                }
+            }
+        }
+    }
+
+    private static void classificationDeclared(Context ctx, List<Finding> out) {
+        for (CastleModel.Channel ch : ctx.ownedChannels()) {
+            String pointer = Pointers.child(ch.pointer(), Extensions.CLASSIFICATION);
+            if (ch.classification() == null) {
+                out.add(new Finding("Topic '" + ch.address() + "' has no x-castle-classification", ch.pointer(),
+                        ctx.doc.rangeOf(ch.pointer())));
+            } else if (!ctx.profile.classifications().contains(ch.classification())) {
+                out.add(new Finding("Classification '" + ch.classification() + "' is not one of "
+                        + ctx.profile.classifications(), pointer, ctx.doc.rangeOf(pointer)));
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------ human controls
+
+    private static List<Verdict.RequiredApproval> humanRequirements(Control control, Context ctx) {
+        String role = control.by();
+        List<Verdict.RequiredApproval> out = new ArrayList<>();
+        switch (control.id()) {
+            case "owner-approves-access" -> {
+                for (CastleModel.Operation op : ctx.model.operations()) {
+                    if (op.channelId() == null) {
+                        continue;
+                    }
+                    ctx.model.channel(op.channelId())
+                            .flatMap(ch -> Optional.ofNullable(ch.address()).flatMap(ctx.catalog::topic))
+                            .filter(topic -> topic.owner() != null && !topic.owner().equals(ctx.model.info().owner()))
+                            .ifPresent(topic -> {
+                                String verb = op.isSend() ? "write to" : "read";
+                                out.add(new Verdict.RequiredApproval(control.id(), role,
+                                        resolve(ctx, role, topic.owner()),
+                                        (ctx.model.info().owner() == null ? "This service" : ctx.model.info().owner())
+                                                + " wants to " + verb + " '" + topic.name() + "', owned by " + topic.owner(),
+                                        op.pointer()));
+                            });
+                }
+            }
+            case "classification-ok" -> {
+                for (CastleModel.Channel ch : ctx.ownedChannels()) {
+                    if (ch.classification() != null && ctx.profile.securityReviewClassifications().contains(ch.classification())) {
+                        out.add(new Verdict.RequiredApproval(control.id(), role, resolve(ctx, role, null),
+                                "Topic '" + ch.address() + "' is classified " + ch.classification(), ch.pointer()));
+                    }
+                }
+            }
+            default -> out.add(new Verdict.RequiredApproval(control.id(), role, resolve(ctx, role, null),
+                    control.description(), ""));
+        }
+        return out;
+    }
+
+    private static String resolve(Context ctx, String role, String topicOwner) {
+        String team = ctx.profile.teamForRole(role);
+        if (team == null || Profile.OWNER_TEAM.equals(team)) {
+            return topicOwner != null ? topicOwner : role;
+        }
+        return team;
+    }
+
+    // ------------------------------------------------------------------------------ context
+
+    static final class Context {
+        final ModelDocument doc;
+        final CastleModel model;
+        final Profile profile;
+        final Catalog catalog;
+
+        Context(ModelDocument doc, CastleModel model, Profile profile, Catalog catalog) {
+            this.doc = doc;
+            this.model = model;
+            this.profile = profile;
+            this.catalog = catalog;
+        }
+
+        /** Channels this model creates or owns, as opposed to existing topics of other teams. */
+        List<CastleModel.Channel> ownedChannels() {
+            return model.channels().stream().filter(ch -> {
+                Optional<Catalog.Topic> existing = Optional.ofNullable(ch.address()).flatMap(catalog::topic);
+                return existing.isEmpty() || existing.get().owner() == null
+                        || existing.get().owner().equals(model.info().owner());
+            }).toList();
+        }
+
+        Set<String> classifications() {
+            Set<String> out = new LinkedHashSet<>();
+            for (CastleModel.Channel ch : model.channels()) {
+                if (ch.classification() != null) {
+                    out.add(ch.classification());
+                }
+                Optional.ofNullable(ch.address()).flatMap(catalog::topic)
+                        .map(Catalog.Topic::classification).ifPresent(out::add);
+            }
+            return out;
+        }
+    }
+}

@@ -1,0 +1,20 @@
+# Example organization profile. Each organization edits only this file.
+profile:
+  default: 1
+  raise_if:
+    - when: { environment: prod }
+      level: 3
+    - when: { classification: sensitive }
+      level: 4
+    - when: { classification: secret }
+      level: 5
+  limits:
+    maxPartitions: 24
+    maxRetentionMs: 2592000000   # 30 days
+    maxReplicas: 3
+  classifications: [public, internal, sensitive, secret]
+  securityReviewClassifications: [sensitive, secret]
+  environments: [dev, test, prod]
+  roles:
+    human:data-owner: owner-team          # the team that owns the topic in question
+    human:security: team:security-reviewers
