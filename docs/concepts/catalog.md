@@ -11,7 +11,7 @@ approve for team-orders?". See [ADR 0009](../adr/0009-catalog-source.md).
                  production truth                               baseline for promotion
   GitOps repo (KafkaTopic CRs) --+                     dev/staging cluster --+
   teams.yaml ------------------- +--> castle catalog   schema registry ------+--> castle discover
-  GitLab groups / GitHub teams --+        build                               (planned)
+  GitLab groups / GitHub teams --+        build
   schema registry --------------+           |                                      |
                                             v                                      v
                                   catalog.json (committed)          draft model (owner, purpose,
@@ -22,8 +22,9 @@ approve for team-orders?". See [ADR 0009](../adr/0009-catalog-source.md).
 
 - **`castle catalog build`** produces the snapshot the check trusts. Run it on a schedule per
   environment and commit the result when it changes.
-- **`castle discover`** (planned) helps a team that already runs a service in dev or staging:
-  it drafts the model from what the cluster shows, and the team completes and submits it.
+- **`castle discover`** helps a team that already runs a service in dev or staging: it drafts
+  the model from what the cluster shows, and the team completes and submits it. See
+  [discover](discover.md).
 
 ## Configuration
 

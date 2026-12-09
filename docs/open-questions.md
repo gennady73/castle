@@ -1,14 +1,14 @@
 # Open questions
 
-Updated 2026-12-08. Decisions already taken are in [adr/](adr/).
+Updated 2026-12-09. Decisions already taken are in [adr/](adr/).
 
 ## Blocking phase 1 completion
 
 1. **SpecMesh fit (phase 0 spike).** AsyncAPI 3 support, license, maintenance activity.
    Decides items 2 and 3.
 2. **AsyncAPI version.** 2.6 (SpecMesh examples) or 3.0 (used by the code today).
-3. **Model to resources.** SpecMesh as a library, or Castle's own generators. No generator is
-   built yet.
+3. **Model to resources.** Decided in ADR 0010: Castle's own Strimzi generator first, a
+   SpecMesh export as a later phase.
 4. **Control catalogue for levels 0 to 3.** Concrete rules and evidence per control.
    `controls.yaml` holds an illustrative set that the engine runs today.
 5. **Where generated output goes.** CI commits CRs after merge, or the MR includes them.
@@ -26,7 +26,7 @@ Updated 2026-12-08. Decisions already taken are in [adr/](adr/).
 - Definition of done: the phase 1 scenario runs end to end on GitHub and GitLab Free.
 
 Decided since the first version of this list: the license is Apache 2.0 (ADR 0007); the
-catalog source and team identity (ADR 0009).
+catalog source and team identity (ADR 0009); generators (ADR 0010).
 
 ## Can wait
 

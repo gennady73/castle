@@ -95,4 +95,44 @@ class CastleCliTest {
         assertEquals(0, run("complete", ex("warehouse-service.asyncapi.yaml"), "--line", "6",
                 "--column", "20", "--catalog", ex("catalog.json")));
     }
+
+    @Test
+    void discoverWritesADraftAndRefusesProduction(@TempDir Path tmp) throws IOException {
+        var previous = DiscoverCommand.clusterFactory;
+        DiscoverCommand.clusterFactory = props -> new io.github.gennady73.castle.discover.ClusterView() {
+            @Override
+            public java.util.List<TopicInfo> topics() {
+                assertEquals("staging-kafka:9092", props.getProperty("bootstrap.servers"));
+                return java.util.List.of(new TopicInfo("orders.order-created.v1", 6, 3, java.util.Map.of()),
+                        new TopicInfo("warehouse.stock-reserved.v1", 6, 3, java.util.Map.of()));
+            }
+
+            @Override
+            public java.util.List<AclInfo> acls() {
+                return java.util.List.of(new AclInfo("User:warehouse-service", "TOPIC", "LITERAL",
+                        "warehouse.stock-reserved.v1", "WRITE", "ALLOW"));
+            }
+
+            @Override
+            public java.util.List<String> warnings() {
+                return java.util.List.of();
+            }
+        };
+        try {
+            Path draft = tmp.resolve("draft.yaml");
+            assertEquals(CastleCli.EXIT_PASS, run("discover", "--bootstrap", "staging-kafka:9092",
+                    "--environment", "staging", "--principal", "User:warehouse-service",
+                    "--consumes", "orders.order-created.v1", "--out", draft.toString()));
+            assertTrue(out.toString().contains("2 topics, 2 operations"), out.toString());
+            assertEquals(CastleCli.EXIT_FAIL, run("check", draft.toString(),
+                    "--profile", ex("profile.yaml"), "--catalog", ex("catalog.json")));
+            assertTrue(out.toString().contains("x-castle-owner is missing"), out.toString());
+
+            assertEquals(CastleCli.EXIT_USAGE, run("discover", "--bootstrap", "prod-kafka:9092",
+                    "--environment", "prod", "--principal", "User:warehouse-service"));
+            assertTrue(err.toString().contains("only dev or staging"), err.toString());
+        } finally {
+            DiscoverCommand.clusterFactory = previous;
+        }
+    }
 }
