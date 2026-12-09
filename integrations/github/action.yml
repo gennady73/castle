@@ -1,0 +1,78 @@
+# Castle for GitHub: check the model, comment the report, and gate on approvals.
+# Use it from a workflow that runs on pull_request and pull_request_review; see README.md.
+name: Castle
+description: Design-time governance check and approval gate for an event-streaming model.
+inputs:
+  model:
+    description: The model this pull request changes (AsyncAPI 3 with x-castle extensions).
+    required: true
+  profile:
+    description: Organization profile.
+    default: platform/profile.yaml
+  catalog:
+    description: Catalog snapshot.
+    default: platform/catalog.json
+  jar-url:
+    description: Where to download castle.jar. Leave empty when castle.jar is already at jar-path.
+    default: ""
+  jar-path:
+    description: Path of castle.jar.
+    default: castle.jar
+  java-version:
+    description: Java runtime for Castle (21 or later).
+    default: "21"
+  comment:
+    description: Post and update the report and approvals comments ("true" or "false").
+    default: "true"
+  token:
+    description: Token that can read pull requests and write issue comments.
+    default: ${{ github.token }}
+outputs:
+  verdict:
+    description: PASS, FAIL or NEEDS_APPROVAL.
+    value: ${{ steps.check.outputs.verdict }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: ${{ inputs.java-version }}
+    - name: Get Castle
+      if: inputs.jar-url != ''
+      shell: bash
+      run: curl -fsSL -o "${{ inputs.jar-path }}" "${{ inputs.jar-url }}"
+    - name: Check
+      id: check
+      shell: bash
+      env:
+        CASTLE_JAR: ${{ inputs.jar-path }}
+        CASTLE_MODEL: ${{ inputs.model }}
+        CASTLE_PROFILE: ${{ inputs.profile }}
+        CASTLE_CATALOG: ${{ inputs.catalog }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: |
+        mkdir -p castle
+        rc=0
+        java -jar "$CASTLE_JAR" check "$CASTLE_MODEL" --profile "$CASTLE_PROFILE" --catalog "$CASTLE_CATALOG" \
+          --out castle/verdict.json --format markdown > castle/report.md || rc=$?
+        cat castle/report.md >> "$GITHUB_STEP_SUMMARY"
+        case $rc in 0) v=PASS;; 3) v=NEEDS_APPROVAL;; 1) v=FAIL;; *) v=ERROR;; esac
+        echo "verdict=$v" >> "$GITHUB_OUTPUT"
+        if [ "${{ inputs.comment }}" = "true" ] && [ -f castle/report.md ]; then
+          java -jar "$CASTLE_JAR" github note --file castle/report.md --name check
+        fi
+        # 0 PASS and 3 NEEDS_APPROVAL continue to the gate; FAIL and bad input stop here.
+        [ "$rc" = 0 ] || [ "$rc" = 3 ]
+    - name: Approval gate
+      shell: bash
+      env:
+        CASTLE_JAR: ${{ inputs.jar-path }}
+        CASTLE_CATALOG: ${{ inputs.catalog }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: |
+        flag=--comment
+        [ "${{ inputs.comment }}" = "true" ] || flag=--no-comment
+        java -jar "$CASTLE_JAR" github gate --verdict castle/verdict.json --catalog "$CASTLE_CATALOG" $flag \
+          | tee -a "$GITHUB_STEP_SUMMARY"
+        exit ${PIPESTATUS[0]}

@@ -37,11 +37,10 @@ what keeps "clean in the editor" equal to "clean in CI".
 | `castle-catalog` | `CatalogSource` interface and sources: Strimzi topics in Git, `teams.yaml`, GitLab groups, GitHub teams, schema registry, break-glass overrides. Does network and file I/O | castle-core |
 | `castle-discover` | `ClusterView` over the Kafka Admin API, `RegistryView` over the registry's REST API, and the draft model generator for `castle discover` (ADR 0009). Read-only towards the cluster | castle-core, kafka-clients |
 | `castle-generate` | `Generator` interface and the Strimzi target (`KafkaTopic`, `KafkaUser`), ADR 0010. Writes files only | castle-core, SnakeYAML Engine |
-| `castle-forge` | Forge adapters. GitLab: REST v4 client, approval gate, note upsert, scheduled sweep (ADR 0011). GitHub later | castle-core |
-| `castle-cli` | `castle check`, `approvals`, `diagram`, `complete`, `hash`, `catalog build`, `discover`, `generate`, `gitlab gate`, `gitlab note`, `gitlab sweep`. All file I/O for the core lives here | castle-core, castle-catalog, castle-discover, castle-generate, castle-forge, picocli |
+| `castle-forge` | Forge adapters. GitLab: REST v4 client, approval gate, note upsert, scheduled sweep (ADR 0011). GitHub: REST client, approval gate on reviews, comment upsert | castle-core |
+| `castle-cli` | `castle check`, `approvals`, `diagram`, `complete`, `hash`, `catalog build`, `discover`, `generate`, `gitlab gate`, `gitlab note`, `gitlab sweep`, `github gate`, `github note`. All file I/O for the core lives here | castle-core, castle-catalog, castle-discover, castle-generate, castle-forge, picocli |
 
-Planned, not started: the SpecMesh export target (ADR 0010, later phase), the GitHub forge
-adapter, `castle serve` (a thin HTTP wrapper for the web editor spike).
+Planned, not started: the SpecMesh export target (ADR 0010, later phase), `castle serve` (a thin HTTP wrapper for the web editor spike).
 
 ## Core API
 

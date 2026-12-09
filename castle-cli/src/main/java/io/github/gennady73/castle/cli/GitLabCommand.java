@@ -98,7 +98,8 @@ final class GitLabCommand implements Runnable {
             long iid = Connection.mr(mr);
             GitLabGate gate = new GitLabGate(connection.api());
             ApprovalResult result = gate.evaluate(iid, v, Inputs.catalog(catalog));
-            String report = markdown(result);
+            String report = ApprovalsMarkdown.render(result,
+                    "Approve with GitLab's Approve button. The gate is checked again within minutes.");
             if (note) {
                 gate.upsertNote(iid, "approvals", report);
             }
@@ -111,27 +112,6 @@ final class GitLabCommand implements Runnable {
                 case BLOCKED -> CastleCli.EXIT_FAIL;
             };
         }
-    }
-
-    static String markdown(ApprovalResult result) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("### Castle approvals: ").append(result.outcome()).append("\n\n");
-        if (!result.items().isEmpty()) {
-            sb.append("| Control | Team | Status |\n|---|---|---|\n");
-            for (ApprovalResult.Item i : result.items()) {
-                sb.append("| ").append(i.control()).append(" | ").append(i.team()).append(" | ")
-                        .append(i.satisfied() ? "approved by " + i.satisfiedBy() : "waiting: " + i.reason())
-                        .append(" |\n");
-            }
-            sb.append('\n');
-        }
-        for (String m : result.messages()) {
-            sb.append("- ").append(m).append('\n');
-        }
-        if (result.outcome() == ApprovalResult.Outcome.WAITING) {
-            sb.append("\nApprove with GitLab's Approve button. The gate is checked again within minutes.\n");
-        }
-        return sb.toString();
     }
 
     @Command(name = "note", mixinStandardHelpOptions = true,

@@ -19,7 +19,8 @@ import picocli.CommandLine.Command;
                 CatalogCommand.class,
                 DiscoverCommand.class,
                 GenerateCommand.class,
-                GitLabCommand.class
+                GitLabCommand.class,
+                GitHubCommand.class
         })
 public final class CastleCli implements Runnable {
 
