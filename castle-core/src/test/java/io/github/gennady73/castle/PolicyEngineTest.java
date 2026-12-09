@@ -159,4 +159,37 @@ class PolicyEngineTest {
         assertEquals(1, v.notices().size());
         assertTrue(v.notices().get(0).contains("INC-1"));
     }
+
+    /** The example catalog with orders.order-created.v1 given another owner, or none. */
+    private Catalog catalogWithOrdersOwner(String owner) {
+        List<Catalog.Topic> topics = catalog.topics().stream()
+                .map(t -> t.name().equals("orders.order-created.v1")
+                        ? new Catalog.Topic(t.name(), owner, t.partitions(), t.classification()) : t)
+                .toList();
+        return new Catalog(catalog.generatedAt(), catalog.environment(), catalog.teams(), topics,
+                catalog.subjects(), catalog.warnings(), catalog.breakGlass());
+    }
+
+    @Test
+    void readingAnExistingTopicWithoutOwnerSaysNobodyCanApprove() {
+        Verdict v = castle.check("model.yaml", Fixtures.warehouse(), profile, catalogWithOrdersOwner(null));
+        assertEquals(Verdict.Outcome.FAIL, v.verdict());
+        Verdict.ControlResult owner = control(v, "owner-exists").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, owner.status());
+        assertTrue(owner.findings().get(0).message().contains("exists but has no owner"), owner.findings().toString());
+        // Reading it is not creating it: no prefix or purpose findings for that topic.
+        assertTrue(v.allFindings().stream().noneMatch(f -> f.message().contains("outside the owner's prefixes")),
+                v.allFindings().toString());
+        assertTrue(v.allFindings().stream().noneMatch(f -> f.message().contains("'orders.order-created.v1' has no x-castle-purpose")),
+                v.allFindings().toString());
+    }
+
+    @Test
+    void topicOwnedByATeamMissingFromTheCatalogIsReported() {
+        Verdict v = castle.check("model.yaml", Fixtures.warehouse(), profile, catalogWithOrdersOwner("kaas-sbx-a"));
+        Verdict.ControlResult owner = control(v, "owner-exists").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, owner.status());
+        assertTrue(owner.findings().get(0).message().contains("owned by 'kaas-sbx-a', which is not a team in the catalog"),
+                owner.findings().toString());
+    }
 }

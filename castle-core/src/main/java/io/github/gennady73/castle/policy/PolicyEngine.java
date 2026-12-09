@@ -179,6 +179,26 @@ public final class PolicyEngine {
         } else if (ctx.catalog.team(owner).isEmpty()) {
             out.add(new Finding("Owner team '" + owner + "' does not exist in the catalog", pointer, ctx.doc.rangeOf(pointer)));
         }
+        // Existing topics this service uses but does not own: someone must be able to approve the access.
+        List<CastleModel.Channel> owned = ctx.ownedChannels();
+        for (CastleModel.Channel ch : ctx.model.channels()) {
+            if (ch.address() == null || owned.contains(ch)) {
+                continue;
+            }
+            Optional<Catalog.Topic> topic = ctx.catalog.topic(ch.address());
+            if (topic.isEmpty()) {
+                continue;
+            }
+            String at = Pointers.child(ch.pointer(), "address");
+            if (topic.get().owner() == null) {
+                out.add(new Finding("Topic '" + ch.address() + "' exists but has no owner in the catalog, so nobody can "
+                        + "approve access to it. Ask the platform team to set its owner.", at, ctx.doc.rangeOf(at)));
+            } else if (ctx.catalog.team(topic.get().owner()).isEmpty()) {
+                out.add(new Finding("Topic '" + ch.address() + "' is owned by '" + topic.get().owner()
+                        + "', which is not a team in the catalog, so nobody can approve access to it",
+                        at, ctx.doc.rangeOf(at)));
+            }
+        }
     }
 
     private static void namingPrefix(Context ctx, List<Finding> out) {
@@ -296,8 +316,15 @@ public final class PolicyEngine {
         List<CastleModel.Channel> ownedChannels() {
             return model.channels().stream().filter(ch -> {
                 Optional<Catalog.Topic> existing = Optional.ofNullable(ch.address()).flatMap(catalog::topic);
-                return existing.isEmpty() || existing.get().owner() == null
-                        || existing.get().owner().equals(model.info().owner());
+                if (existing.isEmpty()) {
+                    return true; // a new topic this model creates
+                }
+                String owner = existing.get().owner();
+                if (owner == null) {
+                    // An existing topic without an owner: claimed only by a model that writes to it.
+                    return model.operations().stream().anyMatch(op -> op.isSend() && ch.id().equals(op.channelId()));
+                }
+                return owner.equals(model.info().owner());
             }).toList();
         }
 
