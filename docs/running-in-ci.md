@@ -43,7 +43,7 @@ Thin templates ship with the forge adapters, not in Castle's own CI folder:
 
 | Path | Contents | Status |
 |---|---|---|
-| `integrations/github/` | Reusable workflow or action: check, report comment, required status, approvals gate | Planned |
+| `integrations/github/` | Composite action: check, report comment, approvals gate on every review ([README](../integrations/github/README.md)) | Available |
 | `integrations/gitlab/` | CI include: check, MR note, approval gate and scheduled sweep for GitLab Free ([README](../integrations/gitlab/README.md), ADR 0011) | Available |
 
 The templates hold no rules. Changing governance means changing the profile, not a template.

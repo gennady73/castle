@@ -200,4 +200,46 @@ class CastleCliTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void githubGateTakesThePullRequestFromTheEvent(@TempDir Path tmp) throws Exception {
+        Path verdict = tmp.resolve("verdict.json");
+        run("check", ex("warehouse-service.asyncapi.yaml"), "--profile", ex("profile.yaml"),
+                "--catalog", ex("catalog.json"), "--out", verdict.toString());
+        Path event = tmp.resolve("event.json");
+        Files.writeString(event, "{\"action\":\"submitted\",\"pull_request\":{\"number\":12}}");
+        String r = "/repos/acme/warehouse";
+        java.util.Map<String, String> routes = java.util.Map.of(
+                r + "/pulls/12", "{\"number\":12,\"user\":{\"login\":\"wen\"},\"head\":{\"sha\":\"h\"}}",
+                r + "/pulls/12/reviews", "[{\"user\":{\"login\":\"will\"},\"state\":\"APPROVED\",\"commit_id\":\"h\"}]");
+        java.util.List<String> writes = new java.util.concurrent.CopyOnWriteArrayList<>();
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", ex -> {
+            String body = ex.getRequestMethod().equals("GET") ? routes.getOrDefault(ex.getRequestURI().getRawPath(), "[]") : "{}";
+            if (!ex.getRequestMethod().equals("GET")) {
+                writes.add(ex.getRequestMethod() + " " + ex.getRequestURI().getRawPath());
+            }
+            byte[] b = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        server.start();
+        var previous = GitHubCommand.env;
+        GitHubCommand.env = java.util.Map.of(
+                "GITHUB_API_URL", "http://127.0.0.1:" + server.getAddress().getPort(),
+                "GITHUB_REPOSITORY", "acme/warehouse", "GITHUB_EVENT_PATH", event.toString(),
+                "GITHUB_TOKEN", "t")::get;
+        try {
+            assertEquals(CastleCli.EXIT_NEEDS_APPROVAL, run("github", "gate", "--verdict", verdict.toString(),
+                    "--catalog", ex("catalog.json")));
+            assertTrue(out.toString().startsWith("### Castle approvals: WAITING"), out.toString());
+            assertTrue(out.toString().contains("pull request review"), out.toString());
+            assertEquals(java.util.List.of("POST " + r + "/issues/12/comments"), writes);
+        } finally {
+            GitHubCommand.env = previous;
+            server.stop(0);
+        }
+    }
 }

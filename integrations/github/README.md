@@ -1,0 +1,51 @@
+# Castle on GitHub
+
+A composite action that checks the model, comments the report on the pull request, and fails
+until Castle's required approvals are given. Reviews trigger the workflow again, so no sweep is
+needed (compare [GitLab Free](../gitlab/README.md)).
+
+## Workflow
+
+In the repository that holds the models, add `.github/workflows/castle.yml`:
+
+```yaml
+name: castle
+on:
+  pull_request:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: write   # the report and approvals comments
+
+jobs:
+  castle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: gennady73/castle/integrations/github@main
+        with:
+          model: services/warehouse-service.asyncapi.yaml
+          jar-url: https://example.com/castle/castle.jar   # until Castle publishes releases
+```
+
+Then, in the branch protection rule or ruleset for the default branch, require the status
+check **castle**.
+
+## What decides
+
+- The requester never counts, and each team Castle requires must approve (from the verdict).
+- Only a reviewer's latest decision counts. A later "changes requested" or a dismissal
+  withdraws an approval.
+- An approval of an earlier commit is ignored, so a push needs fresh approvals.
+- GitHub's own required reviewers can stay on; Castle's gate adds the team rules on top.
+
+## Limits
+
+- One model per pull request for now.
+- Pull requests from forks get a read-only token on `pull_request_review`, so comments fail.
+  Set `comment: "false"` there, or keep model changes on branches of the same repository.
+- Required status checks on private repositories need a paid GitHub plan; on public
+  repositories they are free.
+- Run Castle from a trusted jar. Never build it from the pull request being checked.
