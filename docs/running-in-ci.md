@@ -1,0 +1,49 @@
+# Running Castle in CI
+
+Castle and CI meet in two separate ways. Keep them apart.
+
+## 1. Castle's own CI
+
+The build of this repository lives where GitHub requires it:
+[`.github/workflows/build.yml`](../.github/workflows/build.yml). It runs `mvn -B verify` and the
+Orders and Warehouse example on JDK 21 and JDK 25, and posts the Markdown check report and the
+diagram to the job summary. A GitLab mirror would add a `.gitlab-ci.yml` at the root next to it.
+
+Workflow files can only be created or changed by a maintainer pushing as themselves. Automation
+that opens pull requests here does not have that permission, so workflow changes are prepared
+as a file and committed by a maintainer.
+
+## 2. Castle in your organization's CI
+
+This is a product feature. All logic lives in the CLI, so any forge only has to call it:
+
+```sh
+# On every merge request, on a trusted runner. Never run code from the merge request itself.
+castle check model.asyncapi.yaml --profile profile.yaml --catalog catalog.json \
+  --out verdict.json --format markdown > report.md
+# exit 0 PASS, 1 FAIL, 3 NEEDS_APPROVAL (set the status to pending, not failed), 2 bad input
+
+# Before merge, with who approved the merge request:
+castle approvals --verdict verdict.json --approvals approvals.json --catalog catalog.json
+# exit 0 MERGEABLE, 3 WAITING, 1 BLOCKED (failed check, or approvals for another model hash)
+
+# Optional: the diagram for the MR comment
+castle diagram model.asyncapi.yaml --base base.asyncapi.yaml --view decisions --markdown
+```
+
+`approvals.json` is what the forge adapter reads from the merge request:
+
+```json
+{ "requester": "login", "modelHash": "sha256:...", "approvers": ["login", "login"] }
+```
+
+### Planned: per-forge templates
+
+Thin templates ship with the forge adapters, not in Castle's own CI folder:
+
+| Path | Contents | Status |
+|---|---|---|
+| `integrations/github/` | Reusable workflow or action: check, report comment, required status, approvals gate | Planned |
+| `integrations/gitlab/` | CI include: check, MR note, approval gate for GitLab Free | Planned; gate re-run is an open question |
+
+The templates hold no rules. Changing governance means changing the profile, not a template.

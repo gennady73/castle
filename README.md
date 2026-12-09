@@ -56,6 +56,7 @@ simple design -> evaluation (trial run) -> solution -> deploy
 - [Vision](docs/vision.md): who Castle is for, what it will and won't do, and the phases.
 - [Architecture](docs/architecture.md) and [decision records](docs/adr/).
 - [Phase 1 scenario](docs/scenarios/phase-1.md).
+- [Running Castle in CI](docs/running-in-ci.md).
 - Concepts
   - [Governance ladder](docs/concepts/governance-ladder.md): the seven intents, levels 0 to 5, and the algorithm.
   - [Model](docs/concepts/model.md): AsyncAPI plus Castle extensions as the source of truth.
