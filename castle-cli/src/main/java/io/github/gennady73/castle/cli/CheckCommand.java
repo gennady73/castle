@@ -27,7 +27,8 @@ final class CheckCommand implements Callable<Integer> {
     @Option(names = "--catalog", description = "Catalog snapshot (JSON). Default: empty.")
     Path catalog;
 
-    @Option(names = "--format", defaultValue = "text", description = "text or json. Default: ${DEFAULT-VALUE}.")
+    @Option(names = "--format", defaultValue = "text",
+            description = "text, json or markdown (for a merge request comment). Default: ${DEFAULT-VALUE}.")
     String format;
 
     @Option(names = "--out", description = "Also write the verdict JSON to this file.")
@@ -54,6 +55,8 @@ final class CheckCommand implements Callable<Integer> {
         }
         if ("json".equals(format)) {
             w.println(json);
+        } else if ("markdown".equals(format)) {
+            printMarkdown(w, verdict);
         } else {
             printText(w, verdict);
         }
@@ -63,6 +66,42 @@ final class CheckCommand implements Callable<Integer> {
             case FAIL -> CastleCli.EXIT_FAIL;
             case NEEDS_APPROVAL -> CastleCli.EXIT_NEEDS_APPROVAL;
         };
+    }
+
+    private void printMarkdown(PrintWriter w, Verdict v) {
+        String icon = switch (v.verdict()) {
+            case PASS -> "✅";
+            case FAIL -> "❌";
+            case NEEDS_APPROVAL -> "⏳";
+        };
+        w.printf("### %s Castle check: %s at level %d%n%n", icon, v.verdict(), v.level());
+        w.printf("Level reasons: %s%n%n", String.join("; ", v.levelReasons()));
+        w.printf("Model `%s`, hash `%s`%n%n", model, v.modelHash());
+        w.println("| Control | Intent | Level | Result |");
+        w.println("|---|---|---|---|");
+        for (Verdict.ControlResult c : v.controls()) {
+            w.printf("| `%s` | %s | %d | %s |%n", c.id(), c.intent(), c.level(), c.status());
+        }
+        boolean any = v.controls().stream().anyMatch(c -> !c.findings().isEmpty());
+        if (any) {
+            w.printf("%n**Findings**%n%n");
+            for (Verdict.ControlResult c : v.controls()) {
+                for (Finding f : c.findings()) {
+                    w.printf("- `%s` line %d, column %d: %s%n", c.id(), f.range().startLine(),
+                            f.range().startColumn(), md(f.message()));
+                }
+            }
+        }
+        if (!v.requiredApprovals().isEmpty()) {
+            w.printf("%n**Required approvals**%n%n");
+            for (Verdict.RequiredApproval a : v.requiredApprovals()) {
+                w.printf("- [ ] **%s** (`%s`): %s%n", a.team(), a.control(), md(a.reason()));
+            }
+        }
+    }
+
+    private static String md(String s) {
+        return s.replace("|", "\\|");
     }
 
     private void printText(PrintWriter w, Verdict v) {
