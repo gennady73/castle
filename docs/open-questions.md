@@ -7,8 +7,8 @@ Updated 2026-12-09. Decisions already taken are in [adr/](adr/).
 1. **SpecMesh fit (phase 0 spike).** AsyncAPI 3 support, license, maintenance activity.
    Decides items 2 and 3.
 2. **AsyncAPI version.** 2.6 (SpecMesh examples) or 3.0 (used by the code today).
-3. **Model to resources.** Decided in ADR 0010: Castle's own Strimzi generator first, a
-   SpecMesh export as a later phase.
+3. **Model to resources.** Decided in ADR 0010: Castle's own Strimzi generator (built,
+   `castle generate`), a SpecMesh export as a later phase.
 4. **Control catalogue for levels 0 to 3.** Concrete rules and evidence per control.
    `controls.yaml` holds an illustrative set that the engine runs today.
 5. **Where generated output goes.** CI commits CRs after merge, or the MR includes them.

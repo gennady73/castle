@@ -17,7 +17,8 @@ import picocli.CommandLine.Command;
                 CompleteCommand.class,
                 HashCommand.class,
                 CatalogCommand.class,
-                DiscoverCommand.class
+                DiscoverCommand.class,
+                GenerateCommand.class
         })
 public final class CastleCli implements Runnable {
 

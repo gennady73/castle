@@ -18,3 +18,9 @@ profile:
   roles:
     human:data-owner: owner-team          # the team that owns the topic in question
     human:security: team:security-reviewers
+  generators:
+    strimzi:
+      cluster: my-cluster                  # strimzi.io/cluster label
+      namespace: kafka
+      authentication: tls                  # KafkaUser authentication type
+      defaults: { partitions: 3, replicas: 3 }

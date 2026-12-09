@@ -135,4 +135,23 @@ class CastleCliTest {
             DiscoverCommand.clusterFactory = previous;
         }
     }
+
+    @Test
+    void generateWritesStrimziResourcesAndRefusesAFailingModel(@TempDir Path tmp) throws IOException {
+        Path dir = tmp.resolve("gitops");
+        assertEquals(CastleCli.EXIT_PASS, run("generate", ex("warehouse-service.asyncapi.yaml"),
+                "--profile", ex("profile.yaml"), "--catalog", ex("catalog.json"), "--out", dir.toString()));
+        assertTrue(Files.readString(dir.resolve("users/warehouse-service.yaml")).contains("kind: KafkaUser"));
+        assertTrue(Files.exists(dir.resolve("topics/warehouse.stock-reserved.v1.yaml")));
+
+        Path bad = tmp.resolve("bad.yaml");
+        Files.writeString(bad, Files.readString(EX.resolve("warehouse-service.asyncapi.yaml"))
+                .replace("team-warehouse", "team-nobody"));
+        assertEquals(CastleCli.EXIT_FAIL, run("generate", bad.toString(),
+                "--profile", ex("profile.yaml"), "--catalog", ex("catalog.json")));
+        assertTrue(err.toString().contains("fails the check"), err.toString());
+
+        assertEquals(CastleCli.EXIT_USAGE, run("generate", ex("warehouse-service.asyncapi.yaml"),
+                "--profile", ex("profile.yaml"), "--target", "nope"));
+    }
 }

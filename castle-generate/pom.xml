@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>io.github.gennady73.castle</groupId>
+    <artifactId>castle-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>castle-generate</artifactId>
+  <name>Castle generate</name>
+  <description>Turns a checked model into platform resources: Strimzi first, SpecMesh export later (ADR 0010). Writes files only; never touches a cluster.</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.github.gennady73.castle</groupId>
+      <artifactId>castle-core</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.snakeyaml</groupId>
+      <artifactId>snakeyaml-engine</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.github.gennady73.castle</groupId>
+      <artifactId>castle-catalog</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+    </dependency>
+  </dependencies>
+</project>

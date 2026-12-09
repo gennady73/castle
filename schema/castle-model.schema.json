@@ -112,7 +112,8 @@
           "type": "object",
           "description": "Access control: which client principal performs this operation.",
           "properties": {
-            "principal": { "type": "string" }
+            "principal": { "type": "string" },
+            "group": { "type": "string", "description": "Consumer group for receive operations. Default: the principal." }
           }
         }
       }
