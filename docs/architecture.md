@@ -36,10 +36,11 @@ what keeps "clean in the editor" equal to "clean in CI".
 | `castle-core` | Model loading with source ranges, AsyncAPI reader, model hash, control catalogue, profile, policy engine, approval evaluator, value completion, Mermaid renderer | SnakeYAML Engine, Jackson |
 | `castle-catalog` | `CatalogSource` interface and sources: Strimzi topics in Git, `teams.yaml`, GitLab groups, GitHub teams, schema registry, break-glass overrides. Does network and file I/O | castle-core |
 | `castle-discover` | `ClusterView` over the Kafka Admin API, `RegistryView` over the registry's REST API, and the draft model generator for `castle discover` (ADR 0009). Read-only towards the cluster | castle-core, kafka-clients |
-| `castle-cli` | `castle check`, `approvals`, `diagram`, `complete`, `hash`, `catalog build`, `discover`. All file I/O for the core lives here | castle-core, castle-catalog, castle-discover, picocli |
+| `castle-generate` | `Generator` interface and the Strimzi target (`KafkaTopic`, `KafkaUser`), ADR 0010. Writes files only | castle-core, SnakeYAML Engine |
+| `castle-cli` | `castle check`, `approvals`, `diagram`, `complete`, `hash`, `catalog build`, `discover`, `generate`. All file I/O for the core lives here | castle-core, castle-catalog, castle-discover, castle-generate, picocli |
 
-Planned, not started: generators to platform resources (Strimzi first, SpecMesh export later,
-ADR 0010), forge adapters for GitHub and GitLab, `castle serve` (a thin HTTP wrapper for the web
+Planned, not started: the SpecMesh export target (ADR 0010, later phase), forge adapters for
+GitHub and GitLab, `castle serve` (a thin HTTP wrapper for the web
 editor spike).
 
 ## Core API

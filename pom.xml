@@ -23,6 +23,7 @@
     <module>castle-core</module>
     <module>castle-catalog</module>
     <module>castle-discover</module>
+    <module>castle-generate</module>
     <module>castle-cli</module>
   </modules>
 
@@ -51,6 +52,11 @@
       <dependency>
         <groupId>io.github.gennady73.castle</groupId>
         <artifactId>castle-discover</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.gennady73.castle</groupId>
+        <artifactId>castle-generate</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
