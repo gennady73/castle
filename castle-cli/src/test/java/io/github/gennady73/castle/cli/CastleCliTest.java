@@ -63,7 +63,8 @@ class CastleCliTest {
         assertEquals(CastleCli.EXIT_NEEDS_APPROVAL, run("check", ex("warehouse-service.asyncapi.yaml"),
                 "--profile", ex("profile.yaml"), "--catalog", ex("catalog.json"), "--format", "markdown"));
         String md = out.toString();
-        assertTrue(md.startsWith("### ⏳ Castle check: NEEDS_APPROVAL at level 3"), md);
+        assertTrue(md.startsWith("### Castle check: NEEDS_APPROVAL at level 3"), md);
+        assertTrue(md.chars().allMatch(c -> c < 0x2000), "no icons or emoji in the report");
         assertTrue(md.contains("| `owner-exists` | ownership | 1 | PASS |"), md);
         assertTrue(md.contains("- [ ] **team-orders** (`owner-approves-access`)"), md);
     }

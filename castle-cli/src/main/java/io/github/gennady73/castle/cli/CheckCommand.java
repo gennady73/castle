@@ -69,12 +69,7 @@ final class CheckCommand implements Callable<Integer> {
     }
 
     private void printMarkdown(PrintWriter w, Verdict v) {
-        String icon = switch (v.verdict()) {
-            case PASS -> "✅";
-            case FAIL -> "❌";
-            case NEEDS_APPROVAL -> "⏳";
-        };
-        w.printf("### %s Castle check: %s at level %d%n%n", icon, v.verdict(), v.level());
+        w.printf("### Castle check: %s at level %d%n%n", v.verdict(), v.level());
         w.printf("Level reasons: %s%n%n", String.join("; ", v.levelReasons()));
         w.printf("Model `%s`, hash `%s`%n%n", model, v.modelHash());
         w.println("| Control | Intent | Level | Result |");
