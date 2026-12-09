@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.github.gennady73.castle.catalog.Catalog;
 import io.github.gennady73.castle.policy.Profile;
 import io.github.gennady73.castle.policy.Verdict;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
@@ -140,5 +141,22 @@ class PolicyEngineTest {
     @Test
     void verdictCarriesTheModelHash() {
         assertEquals(castle.hash(Fixtures.warehouse()), check(Fixtures.warehouse()).modelHash());
+    }
+
+    @Test
+    void verdictCarriesTheCatalogHashAndNoNoticesNormally() {
+        Verdict v = check(Fixtures.warehouse());
+        assertEquals(catalog.contentHash(), v.catalogHash());
+        assertTrue(v.notices().isEmpty());
+    }
+
+    @Test
+    void breakGlassInTheCatalogShowsInEveryVerdict() {
+        Catalog withBreakGlass = new Catalog(null, "prod", catalog.teams(), catalog.topics(), catalog.subjects(),
+                List.of(), List.of(new Catalog.BreakGlass("INC-1", "forge outage", "platform-lead", "2026-12-12",
+                        List.of("team:team-orders"))));
+        Verdict v = castle.check("m", Fixtures.warehouse(), profile, withBreakGlass);
+        assertEquals(1, v.notices().size());
+        assertTrue(v.notices().get(0).contains("INC-1"));
     }
 }

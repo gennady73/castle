@@ -34,10 +34,12 @@ what keeps "clean in the editor" equal to "clean in CI".
 | Module | Contents | Depends on |
 |---|---|---|
 | `castle-core` | Model loading with source ranges, AsyncAPI reader, model hash, control catalogue, profile, policy engine, approval evaluator, value completion, Mermaid renderer | SnakeYAML Engine, Jackson |
-| `castle-cli` | `castle check`, `approvals`, `diagram`, `complete`, `hash`. All file I/O lives here | castle-core, picocli |
+| `castle-catalog` | `CatalogSource` interface and sources: Strimzi topics in Git, `teams.yaml`, GitLab groups, GitHub teams, schema registry, break-glass overrides. Does network and file I/O | castle-core |
+| `castle-cli` | `castle check`, `approvals`, `diagram`, `complete`, `hash`, `catalog build`. All file I/O for the core lives here | castle-core, castle-catalog, picocli |
 
 Planned, not started: generators to platform resources (waits on the SpecMesh decision), forge
-adapters for GitHub and GitLab, `castle serve` (a thin HTTP wrapper for the web editor spike).
+adapters for GitHub and GitLab, `castle discover` (draft models from dev or staging, ADR 0009),
+`castle serve` (a thin HTTP wrapper for the web editor spike).
 
 ## Core API
 
@@ -79,7 +81,7 @@ developer edits model (IDE: field completion from schema/castle-model.schema.jso
 |---|---|---|
 | Model | AsyncAPI 3.0 + `x-castle-*` | AsyncAPI version is provisional (open question 2) |
 | Profile | YAML, see `examples/orders-warehouse/profile.yaml`. The shorthand `raise_if: { env=prod: 3 }` from the design docs is accepted too | Provisional |
-| Catalog snapshot | JSON: teams (id, prefixes, members), topics (name, owner, partitions, classification), subjects | Provisional: its source is open question 6 |
+| Catalog snapshot | JSON: environment, teams (id, prefixes, members), topics (name, owner, partitions, classification), subjects, warnings, break-glass entries. Built by `castle catalog build` | ADR 0009 |
 | Approvals | JSON: requester, approvers, optional model hash | What a forge adapter will produce |
 | Verdict | JSON, the serialized `Verdict` record | Stable within 0.x only |
 | Control catalogue | `castle-core/src/main/resources/castle/controls.yaml` | Illustrative: open question 4 |

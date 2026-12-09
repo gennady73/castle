@@ -7,6 +7,6 @@ Thumbs.db
 
 # Build output
 target/
-build/
-dist/
+/build/
+/dist/
 node_modules/

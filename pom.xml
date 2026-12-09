@@ -21,6 +21,7 @@
 
   <modules>
     <module>castle-core</module>
+    <module>castle-catalog</module>
     <module>castle-cli</module>
   </modules>
 
@@ -59,6 +60,11 @@
       <dependency>
         <groupId>io.github.gennady73.castle</groupId>
         <artifactId>castle-core</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.gennady73.castle</groupId>
+        <artifactId>castle-catalog</artifactId>
         <version>${project.version}</version>
       </dependency>
     </dependencies>

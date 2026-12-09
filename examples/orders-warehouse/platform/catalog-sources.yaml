@@ -1,0 +1,13 @@
+# How catalog.json is built for this example. In a real platform repository, add a
+# members source (GitLab groups or GitHub teams) and a schema registry. See docs/concepts/catalog.md.
+environment: prod
+teams:
+  file: teams.yaml
+topics:
+  strimzi:
+    paths: [gitops/prod]
+subjects:
+  list: [orders.order-created.v1-value]   # offline stand-in for subjects.registry.url
+breakGlass:
+  file: catalog-break-glass.yaml          # absent unless there is an emergency
+  maxDays: 7

@@ -17,6 +17,10 @@
       <artifactId>castle-core</artifactId>
     </dependency>
     <dependency>
+      <groupId>io.github.gennady73.castle</groupId>
+      <artifactId>castle-catalog</artifactId>
+    </dependency>
+    <dependency>
       <groupId>info.picocli</groupId>
       <artifactId>picocli</artifactId>
     </dependency>

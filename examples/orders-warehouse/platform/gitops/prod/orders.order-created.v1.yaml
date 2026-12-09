@@ -1,0 +1,13 @@
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: orders.order-created.v1
+  labels:
+    strimzi.io/cluster: main
+    castle.io/owner: team-orders
+    castle.io/classification: internal
+spec:
+  partitions: 12
+  replicas: 3
+  config:
+    retention.ms: 604800000
