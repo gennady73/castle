@@ -12,3 +12,4 @@
 | [0008](0008-ci-layout.md) | Castle's own CI vs. Castle in users' CI | Accepted |
 | [0009](0009-catalog-source.md) | Catalog generated from Git; live discovery only proposes | Accepted |
 | [0010](0010-generators.md) | Own Strimzi generator first, SpecMesh export later | Accepted |
+| [0011](0011-gitlab-free-approval-gate.md) | GitLab Free approval gate: API, own logic, scheduled sweep | Accepted |

@@ -154,4 +154,50 @@ class CastleCliTest {
         assertEquals(CastleCli.EXIT_USAGE, run("generate", ex("warehouse-service.asyncapi.yaml"),
                 "--profile", ex("profile.yaml"), "--target", "nope"));
     }
+
+    @Test
+    void gitlabGateReadsApprovalsAndPostsANote(@TempDir Path tmp) throws Exception {
+        Path verdict = tmp.resolve("verdict.json");
+        run("check", ex("warehouse-service.asyncapi.yaml"), "--profile", ex("profile.yaml"),
+                "--catalog", ex("catalog.json"), "--out", verdict.toString());
+        String p = "/api/v4/projects/42";
+        java.util.Map<String, String> routes = java.util.Map.of(
+                p + "/merge_requests/7", "{\"iid\":7,\"author\":{\"username\":\"wen\"},\"sha\":\"abc\"}",
+                p + "/repository/commits/abc", "{\"committed_date\":\"2026-12-09T09:00:00Z\"}",
+                p + "/merge_requests/7/approvals",
+                "{\"approved_by\":[{\"user\":{\"username\":\"olivia\"},\"approved_at\":\"2026-12-09T09:10:00Z\"}]}",
+                p + "/merge_requests/7/notes", "[]");
+        java.util.List<String> writes = new java.util.concurrent.CopyOnWriteArrayList<>();
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", ex -> {
+            String body = ex.getRequestMethod().equals("GET") ? routes.getOrDefault(ex.getRequestURI().getRawPath(), "[]") : "{}";
+            if (!ex.getRequestMethod().equals("GET")) {
+                writes.add(ex.getRequestMethod() + " " + ex.getRequestURI().getRawPath());
+            }
+            byte[] b = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        server.start();
+        var previous = GitLabCommand.env;
+        java.util.Map<String, String> env = java.util.Map.of(
+                "CI_API_V4_URL", "http://127.0.0.1:" + server.getAddress().getPort() + "/api/v4",
+                "CI_PROJECT_ID", "42", "CI_MERGE_REQUEST_IID", "7", "CASTLE_GITLAB_TOKEN", "t");
+        GitLabCommand.env = env::get;
+        try {
+            assertEquals(CastleCli.EXIT_PASS, run("gitlab", "gate", "--verdict", verdict.toString(),
+                    "--catalog", ex("catalog.json")));
+            assertTrue(out.toString().startsWith("### Castle approvals: MERGEABLE"), out.toString());
+            assertEquals(java.util.List.of("POST " + p + "/merge_requests/7/notes"), writes);
+
+            GitLabCommand.env = k -> k.equals("CASTLE_GITLAB_TOKEN") ? null : env.get(k);
+            assertEquals(CastleCli.EXIT_USAGE, run("gitlab", "gate", "--verdict", verdict.toString()));
+            assertTrue(err.toString().contains("No GitLab token"), err.toString());
+        } finally {
+            GitLabCommand.env = previous;
+            server.stop(0);
+        }
+    }
 }

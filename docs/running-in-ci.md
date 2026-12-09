@@ -37,13 +37,13 @@ castle diagram model.asyncapi.yaml --base base.asyncapi.yaml --view decisions --
 { "requester": "login", "modelHash": "sha256:...", "approvers": ["login", "login"] }
 ```
 
-### Planned: per-forge templates
+### Per-forge templates
 
 Thin templates ship with the forge adapters, not in Castle's own CI folder:
 
 | Path | Contents | Status |
 |---|---|---|
 | `integrations/github/` | Reusable workflow or action: check, report comment, required status, approvals gate | Planned |
-| `integrations/gitlab/` | CI include: check, MR note, approval gate for GitLab Free | Planned; gate re-run is an open question |
+| `integrations/gitlab/` | CI include: check, MR note, approval gate and scheduled sweep for GitLab Free ([README](../integrations/gitlab/README.md), ADR 0011) | Available |
 
 The templates hold no rules. Changing governance means changing the profile, not a template.

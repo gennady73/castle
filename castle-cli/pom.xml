@@ -29,6 +29,10 @@
       <artifactId>castle-generate</artifactId>
     </dependency>
     <dependency>
+      <groupId>io.github.gennady73.castle</groupId>
+      <artifactId>castle-forge</artifactId>
+    </dependency>
+    <dependency>
       <!-- Keeps the Kafka client's logging quiet in the CLI. -->
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-nop</artifactId>

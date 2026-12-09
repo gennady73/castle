@@ -12,7 +12,8 @@ Updated 2026-12-09. Decisions already taken are in [adr/](adr/).
 4. **Control catalogue for levels 0 to 3.** Concrete rules and evidence per control.
    `controls.yaml` holds an illustrative set that the engine runs today.
 5. **Where generated output goes.** CI commits CRs after merge, or the MR includes them.
-6. **GitLab Free approval gate.** How the gate runs again after someone approves.
+6. **GitLab Free approval gate.** Decided in ADR 0011: the gate job reads approvals through the
+   API, and a scheduled sweep retries it once they are enough.
 7. **Test bed.** kaas-demo is read-only; a fork or sandbox repository is needed on GitHub
    and GitLab.
 
@@ -26,7 +27,7 @@ Updated 2026-12-09. Decisions already taken are in [adr/](adr/).
 - Definition of done: the phase 1 scenario runs end to end on GitHub and GitLab Free.
 
 Decided since the first version of this list: the license is Apache 2.0 (ADR 0007); the
-catalog source and team identity (ADR 0009); generators (ADR 0010).
+catalog source and team identity (ADR 0009); generators (ADR 0010); GitLab Free approval gate (ADR 0011).
 
 ## Can wait
 
