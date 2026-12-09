@@ -11,7 +11,7 @@ pipeline.
 
 ## Try it
 
-Needs JDK 21 and Maven.
+Needs JDK 21 or newer and Maven 3.9 or newer. Maven must run on that JDK: check with `mvn -v`, and set `JAVA_HOME` if it shows an older Java. The build stops with a clear message otherwise.
 
 ```sh
 mvn -q package
