@@ -18,6 +18,7 @@ castle() { java -jar castle-cli/target/castle.jar "$@"; }
 cd examples/orders-warehouse
 
 castle check warehouse-service.asyncapi.yaml --profile profile.yaml --catalog catalog.json --out target/verdict.json
+castle check warehouse-service.asyncapi.yaml --profile profile.yaml --catalog catalog.json --format markdown   # for an MR comment
 castle approvals --verdict target/verdict.json --approvals approvals-teammate-only.json --catalog catalog.json
 castle approvals --verdict target/verdict.json --approvals approvals-owner.json --catalog catalog.json
 castle diagram warehouse-service.asyncapi.yaml --base warehouse-service.base.asyncapi.yaml --view decisions --catalog catalog.json --markdown

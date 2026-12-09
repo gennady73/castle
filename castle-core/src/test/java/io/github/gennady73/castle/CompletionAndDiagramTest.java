@@ -58,6 +58,7 @@ class CompletionAndDiagramTest {
         assertTrue(d.startsWith("flowchart LR"));
         assertTrue(d.contains("orders.order-created.v1"));
         assertTrue(d.contains("class t0 added"), d);
+        assertTrue(d.contains("classDef app fill:#eef3ff,stroke:#3b5bdb,color:#1a1a1a"), "dark themes need explicit text colour");
         assertTrue(d.contains("warehouse.stock-reserved.v1 | p=6"), d);
         assertTrue(d.contains("owner: team-orders"));
     }

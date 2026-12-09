@@ -1,6 +1,7 @@
 package io.github.gennady73.castle.cli;
 
 import io.github.gennady73.castle.Castle;
+import java.io.PrintWriter;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 
@@ -40,7 +41,14 @@ public final class CastleCli implements Runnable {
     }
 
     public static int run(String... args) {
+        return run(new PrintWriter(System.out, true), new PrintWriter(System.err, true), args);
+    }
+
+    /** Runs a command with the given output streams, so tests and embedders can capture them. */
+    public static int run(PrintWriter out, PrintWriter err, String... args) {
         CommandLine cli = new CommandLine(new CastleCli());
+        cli.setOut(out);
+        cli.setErr(err);
         cli.setExecutionExceptionHandler((ex, cmd, parseResult) -> {
             cmd.getErr().println("castle: " + ex.getMessage());
             return EXIT_USAGE;

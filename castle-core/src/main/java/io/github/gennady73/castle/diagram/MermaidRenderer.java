@@ -109,9 +109,11 @@ public final class MermaidRenderer {
             edgeIndex++;
         }
 
-        sb.append("  classDef app fill:#eef3ff,stroke:#3b5bdb\n");
-        sb.append("  classDef added fill:#e6f7e6,stroke:#2b8a3e,stroke-width:2px\n");
-        sb.append("  classDef removed fill:#fdecea,stroke:#c92a2a,stroke-dasharray:4 3\n");
+        // Text colours are set explicitly: the fills are light, so text inherited from a dark
+        // theme would be unreadable.
+        sb.append("  classDef app fill:#eef3ff,stroke:#3b5bdb,color:#1a1a1a\n");
+        sb.append("  classDef added fill:#e6f7e6,stroke:#2b8a3e,stroke-width:2px,color:#1a1a1a\n");
+        sb.append("  classDef removed fill:#fdecea,stroke:#c92a2a,stroke-dasharray:4 3,color:#1a1a1a\n");
         sb.append("  class ").append(appId).append(" app\n");
         for (Map.Entry<String, Change> e : topicChange.entrySet()) {
             if (e.getValue() == Change.ADDED) {
