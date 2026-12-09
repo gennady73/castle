@@ -1,0 +1,62 @@
+# Castle for GitLab Free (ADR 0011). Include it from your project's .gitlab-ci.yml:
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/gennady73/castle/main/integrations/gitlab/castle.gitlab-ci.yml
+#   variables:
+#     CASTLE_MODEL: services/warehouse-service.asyncapi.yaml
+#
+# Holds no rules: governance lives in the profile. See integrations/gitlab/README.md for setup.
+
+variables:
+  CASTLE_IMAGE: eclipse-temurin:21-jre
+  CASTLE_JAR_URL: ""                       # where to download castle.jar; empty means use CASTLE_JAR as is
+  CASTLE_JAR: castle.jar
+  CASTLE_PROFILE: platform/profile.yaml
+  CASTLE_CATALOG: platform/catalog.json
+  CASTLE_MODEL: ""                         # the model this merge request changes
+
+.castle:
+  image: $CASTLE_IMAGE
+  before_script:
+    - |
+      if [ -n "$CASTLE_JAR_URL" ]; then
+        curl -fsSL -o "$CASTLE_JAR" "$CASTLE_JAR_URL" || wget -q -O "$CASTLE_JAR" "$CASTLE_JAR_URL"
+      fi
+    - castle() { java -jar "$CASTLE_JAR" "$@"; }
+
+castle-check:
+  extends: .castle
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL
+  script:
+    - mkdir -p castle
+    # 0 PASS and 3 NEEDS_APPROVAL pass this job; the gate job decides on approvals.
+    - rc=0; castle check "$CASTLE_MODEL" --profile "$CASTLE_PROFILE" --catalog "$CASTLE_CATALOG"
+        --out castle/verdict.json --format markdown > castle/report.md || rc=$?
+    - cat castle/report.md
+    - castle gitlab note --file castle/report.md --name check
+    - '[ "$rc" = 0 ] || [ "$rc" = 3 ]'
+  artifacts:
+    when: always
+    paths: [castle/]
+    expire_in: 30 days
+
+castle-approvals:
+  extends: .castle
+  stage: test
+  needs: [castle-check]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL
+  # Fails while approvals are missing, so "Pipelines must succeed" blocks the merge.
+  # castle-sweep retries it once the approvals are enough.
+  script:
+    - castle gitlab gate --verdict castle/verdict.json --catalog "$CASTLE_CATALOG"
+
+castle-sweep:
+  extends: .castle
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_SWEEP == "true"
+  script:
+    - castle gitlab sweep --catalog "$CASTLE_CATALOG"
