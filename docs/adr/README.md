@@ -9,3 +9,4 @@
 | [0005](0005-evidence-storage-by-level.md) | Evidence storage by level | Accepted |
 | [0006](0006-maven-and-jdk-21.md) | Maven and JDK 21 | Provisional |
 | [0007](0007-apache-2-license.md) | Apache License 2.0 | Accepted |
+| [0008](0008-ci-layout.md) | Castle's own CI vs. Castle in users' CI | Accepted |
