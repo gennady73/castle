@@ -22,6 +22,7 @@
   <modules>
     <module>castle-core</module>
     <module>castle-catalog</module>
+    <module>castle-discover</module>
     <module>castle-cli</module>
   </modules>
 
@@ -32,6 +33,7 @@
     <jackson.version>2.18.2</jackson.version>
     <picocli.version>4.7.6</picocli.version>
     <junit.version>5.11.3</junit.version>
+    <kafka.version>4.1.1</kafka.version>
   </properties>
 
   <dependencyManagement>
@@ -45,6 +47,27 @@
         <groupId>com.fasterxml.jackson.core</groupId>
         <artifactId>jackson-databind</artifactId>
         <version>${jackson.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.gennady73.castle</groupId>
+        <artifactId>castle-discover</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.apache.kafka</groupId>
+        <artifactId>kafka-clients</artifactId>
+        <version>${kafka.version}</version>
+        <exclusions>
+          <!-- Discovery only lists and describes; it never compresses records. -->
+          <exclusion><groupId>com.github.luben</groupId><artifactId>zstd-jni</artifactId></exclusion>
+          <exclusion><groupId>org.lz4</groupId><artifactId>lz4-java</artifactId></exclusion>
+          <exclusion><groupId>org.xerial.snappy</groupId><artifactId>snappy-java</artifactId></exclusion>
+        </exclusions>
+      </dependency>
+      <dependency>
+        <groupId>org.slf4j</groupId>
+        <artifactId>slf4j-nop</artifactId>
+        <version>1.7.36</version>
       </dependency>
       <dependency>
         <groupId>info.picocli</groupId>
