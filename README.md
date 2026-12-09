@@ -90,4 +90,4 @@ its product names and refers to itself as a tool *for* Apache Kafka.
 
 ## License
 
-To be decided.
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

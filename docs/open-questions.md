@@ -19,7 +19,6 @@ Updated 2026-12-08. Decisions already taken are in [adr/](adr/).
 8. **GitLab Free approval gate.** How the gate runs again after someone approves.
 9. **Test bed.** kaas-demo is read-only; a fork or sandbox repository is needed on GitHub
    and GitLab.
-10. **License.** Apache 2.0 recommended; not yet chosen. No LICENSE file until then.
 
 ## Small confirmations
 
@@ -29,6 +28,8 @@ Updated 2026-12-08. Decisions already taken are in [adr/](adr/).
 - Java package `io.github.gennady73.castle` (provisional).
 - Name collision check for Castle and Metamorph.
 - Definition of done: the phase 1 scenario runs end to end on GitHub and GitLab Free.
+
+Decided since the first version of this list: the license is Apache 2.0 (ADR 0007).
 
 ## Can wait
 
