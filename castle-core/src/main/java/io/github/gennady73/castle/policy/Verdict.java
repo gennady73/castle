@@ -11,11 +11,13 @@ public record Verdict(
         String castleVersion,
         String model,
         String modelHash,
+        String catalogHash,
         Outcome verdict,
         int level,
         List<String> levelReasons,
         List<ControlResult> controls,
-        List<RequiredApproval> requiredApprovals) {
+        List<RequiredApproval> requiredApprovals,
+        List<String> notices) {
 
     public enum Outcome { PASS, FAIL, NEEDS_APPROVAL }
 

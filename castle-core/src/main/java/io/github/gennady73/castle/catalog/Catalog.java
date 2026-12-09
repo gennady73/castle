@@ -3,6 +3,7 @@ package io.github.gennady73.castle.catalog;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.gennady73.castle.model.Canonical;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.List;
@@ -14,17 +15,45 @@ import java.util.Optional;
  * (docs/open-questions.md), so this format is provisional.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record Catalog(String generatedAt, List<Team> teams, List<Topic> topics, List<String> subjects) {
+public record Catalog(
+        String generatedAt,
+        String environment,
+        List<Team> teams,
+        List<Topic> topics,
+        List<String> subjects,
+        List<String> warnings,
+        List<BreakGlass> breakGlass) {
 
     private static final ObjectMapper MAPPER = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
-    public static final Catalog EMPTY = new Catalog(null, List.of(), List.of(), List.of());
+    public static final Catalog EMPTY = new Catalog(null, null, List.of(), List.of(), List.of(), List.of(), List.of());
 
     public Catalog {
         teams = teams == null ? List.of() : List.copyOf(teams);
         topics = topics == null ? List.of() : List.copyOf(topics);
         subjects = subjects == null ? List.of() : List.copyOf(subjects);
+        warnings = warnings == null ? List.of() : List.copyOf(warnings);
+        breakGlass = breakGlass == null ? List.of() : List.copyOf(breakGlass);
+    }
+
+    /**
+     * A manual, emergency change applied on top of the generated catalog. It must say why, who
+     * approved it and when it expires. Every verdict that uses a catalog with one says so.
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record BreakGlass(String id, String reason, String approvedBy, String expires, List<String> affects) {
+        public BreakGlass {
+            affects = affects == null ? List.of() : List.copyOf(affects);
+        }
+    }
+
+    /**
+     * {@code sha256:} of the catalog content. Ignores {@code generatedAt}, so rebuilding unchanged
+     * sources gives the same hash.
+     */
+    public String contentHash() {
+        return Canonical.hash(new Catalog(null, environment, teams, topics, subjects, warnings, breakGlass));
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

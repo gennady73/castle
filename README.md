@@ -63,6 +63,7 @@ simple design -> evaluation (trial run) -> solution -> deploy
   - [Editor and preview](docs/concepts/editor-and-preview.md): live diagram, three views, code completion, linter and quick fixes.
   - [Trial run and approval](docs/concepts/trial-run-and-approval.md): evidence before approval, then the merge request.
   - [Deployment modes](docs/concepts/deployment-modes.md): air-gapped first, open as a relaxation, GitHub and GitLab.
+  - [Catalog](docs/concepts/catalog.md): where teams, topics and subjects come from.
   - [Kafka Connect](docs/concepts/kafka-connect.md): phase 2.
 - [Related work](docs/related-work.md): existing tools and how Castle relates to them.
 - [Open questions](docs/open-questions.md)

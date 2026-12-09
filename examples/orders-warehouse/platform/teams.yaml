@@ -1,0 +1,17 @@
+# Teams, their topic prefixes and the forge group whose members can approve for them.
+# Static members are used here because the example has no forge to ask.
+teams:
+  - id: team-orders
+    name: Orders
+    prefixes: [orders.]
+    group: platform/teams/orders
+    members: [olivia, omar]
+  - id: team-warehouse
+    name: Warehouse
+    prefixes: [warehouse.]
+    group: platform/teams/warehouse
+    members: [wen, will]
+  - id: security-reviewers
+    name: Security reviewers
+    group: platform/security-reviewers
+    members: [sam]

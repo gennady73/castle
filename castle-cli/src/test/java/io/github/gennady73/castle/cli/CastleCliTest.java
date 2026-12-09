@@ -70,6 +70,16 @@ class CastleCliTest {
     }
 
     @Test
+    void catalogBuildWritesOnceThenReportsUnchanged(@TempDir Path tmp) {
+        Path out = tmp.resolve("catalog.json");
+        String[] args = {"catalog", "build", "--config", ex("platform/catalog-sources.yaml"), "--out", out.toString()};
+        assertEquals(0, run(args));
+        assertTrue(this.out.toString().startsWith("wrote"), this.out.toString());
+        assertEquals(0, run(args));
+        assertTrue(this.out.toString().startsWith("unchanged sha256:"), this.out.toString());
+    }
+
+    @Test
     void missingFileIsBadInput() {
         assertEquals(CastleCli.EXIT_USAGE, run("check", "does-not-exist.yaml"));
         assertTrue(err.toString().contains("Cannot read does-not-exist.yaml"));

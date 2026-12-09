@@ -1,0 +1,15 @@
+# Break-glass: emergency manual changes to the generated catalog. Experts only.
+# To use it, copy to catalog-break-glass.yaml, fill in every field, and get it reviewed by the
+# platform owners (protect the file with CODEOWNERS). Every verdict shows a notice while an
+# override is active. Fix the real source (teams.yaml, the forge, the KafkaTopic CR) and delete
+# the override before it expires; expiry is limited to maxDays ahead.
+overrides:
+  - id: INC-1234-forge-outage
+    reason: GitLab group API is down; on-call needs to approve for team-orders
+    approvedBy: platform-lead
+    expires: 2026-12-12
+    teams:
+      - id: team-orders
+        name: Orders
+        prefixes: [orders.]
+        members: [olivia, omar, oncall-ops]

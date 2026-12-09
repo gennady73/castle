@@ -11,13 +11,9 @@ Updated 2026-12-08. Decisions already taken are in [adr/](adr/).
    built yet.
 4. **Control catalogue for levels 0 to 3.** Concrete rules and evidence per control.
    `controls.yaml` holds an illustrative set that the engine runs today.
-5. **Source of team identity.** Forge groups (GitHub teams, GitLab groups) or a file in Git.
-   Today: `members` in the catalog snapshot.
-6. **Catalog snapshot source.** Strimzi CRs in Git, the Kafka Admin API, the schema registry;
-   who refreshes it. The JSON format in the example is provisional.
-7. **Where generated output goes.** CI commits CRs after merge, or the MR includes them.
-8. **GitLab Free approval gate.** How the gate runs again after someone approves.
-9. **Test bed.** kaas-demo is read-only; a fork or sandbox repository is needed on GitHub
+5. **Where generated output goes.** CI commits CRs after merge, or the MR includes them.
+6. **GitLab Free approval gate.** How the gate runs again after someone approves.
+7. **Test bed.** kaas-demo is read-only; a fork or sandbox repository is needed on GitHub
    and GitLab.
 
 ## Small confirmations
@@ -29,7 +25,8 @@ Updated 2026-12-08. Decisions already taken are in [adr/](adr/).
 - Name collision check for Castle and Metamorph.
 - Definition of done: the phase 1 scenario runs end to end on GitHub and GitLab Free.
 
-Decided since the first version of this list: the license is Apache 2.0 (ADR 0007).
+Decided since the first version of this list: the license is Apache 2.0 (ADR 0007); the
+catalog source and team identity (ADR 0009).
 
 ## Can wait
 
