@@ -1,0 +1,144 @@
+package io.github.gennady73.castle;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.github.gennady73.castle.catalog.Catalog;
+import io.github.gennady73.castle.policy.Profile;
+import io.github.gennady73.castle.policy.Verdict;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+
+class PolicyEngineTest {
+
+    private final Castle castle = new Castle();
+    private final Profile profile = Fixtures.profile();
+    private final Catalog catalog = Fixtures.catalog();
+
+    private Verdict check(String model) {
+        return castle.check("model.yaml", model, profile, catalog);
+    }
+
+    private static Optional<Verdict.ControlResult> control(Verdict v, String id) {
+        return v.controls().stream().filter(c -> c.id().equals(id)).findFirst();
+    }
+
+    @Test
+    void crossTeamReadInProdNeedsTheDataOwner() {
+        Verdict v = check(Fixtures.warehouse());
+        assertEquals(Verdict.Outcome.NEEDS_APPROVAL, v.verdict());
+        assertEquals(3, v.level());
+        assertEquals(1, v.requiredApprovals().size());
+        Verdict.RequiredApproval a = v.requiredApprovals().get(0);
+        assertEquals("team-orders", a.team());
+        assertEquals("owner-approves-access", a.control());
+        assertTrue(v.levelReasons().stream().anyMatch(r -> r.contains("environment=prod")));
+    }
+
+    @Test
+    void ownTopicInProdPassesWithoutApprovals() {
+        Verdict v = check(Fixtures.orders());
+        assertEquals(Verdict.Outcome.PASS, v.verdict());
+        assertEquals(Verdict.Status.NOT_APPLICABLE, control(v, "owner-approves-access").orElseThrow().status());
+    }
+
+    @Test
+    void devEnvironmentStaysAtLevelOneAndSkipsHumanControls() {
+        Verdict v = check(Fixtures.warehouse().replace("x-castle-environment: prod", "x-castle-environment: dev"));
+        assertEquals(1, v.level());
+        assertEquals(Verdict.Outcome.PASS, v.verdict());
+        assertTrue(control(v, "owner-approves-access").isEmpty());
+        assertTrue(control(v, "purpose-and-schema").isEmpty(), "purpose is a level 2 control");
+    }
+
+    @Test
+    void missingOwnerFailsAtTheInfoSection() {
+        Verdict v = check(Fixtures.warehouse().replace("  x-castle-owner: team-warehouse\n", ""));
+        assertEquals(Verdict.Outcome.FAIL, v.verdict());
+        Verdict.ControlResult owner = control(v, "owner-exists").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, owner.status());
+        assertEquals(3, owner.findings().get(0).range().startLine());
+    }
+
+    @Test
+    void unknownOwnerFails() {
+        Verdict v = check(Fixtures.warehouse().replace("team-warehouse", "team-nobody"));
+        assertEquals(Verdict.Status.FAIL, control(v, "owner-exists").orElseThrow().status());
+    }
+
+    @Test
+    void partitionsOverTheLimitFailOnTheirLine() {
+        String model = Fixtures.warehouse().replace("partitions: 6", "partitions: 48");
+        Verdict v = check(model);
+        Verdict.ControlResult cap = control(v, "capacity-limits").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, cap.status());
+        int line = cap.findings().get(0).range().startLine();
+        assertTrue(model.lines().toList().get(line - 1).contains("partitions: 48"));
+    }
+
+    @Test
+    void capacityLimitsIgnoreOtherTeamsTopics() {
+        // The warehouse model references orders' topic; its settings are not warehouse's to decide.
+        String model = Fixtures.warehouse().replace("""
+                    address: orders.order-created.v1
+                """, """
+                    address: orders.order-created.v1
+                    x-castle-overrides:
+                      partitions: 999
+                """);
+        assertEquals(Verdict.Status.PASS, control(check(model), "capacity-limits").orElseThrow().status());
+    }
+
+    @Test
+    void newTopicOutsideTheOwnersPrefixFails() {
+        Verdict v = check(Fixtures.warehouse().replace("warehouse.stock-reserved.v1", "stock-reserved"));
+        assertEquals(Verdict.Status.FAIL, control(v, "naming-prefix").orElseThrow().status());
+    }
+
+    @Test
+    void missingPurposeFailsAtLevelTwo() {
+        Verdict v = check(Fixtures.warehouse()
+                .replace("    x-castle-purpose: One event per order whose stock was reserved.\n", ""));
+        assertEquals(Verdict.Status.FAIL, control(v, "purpose-and-schema").orElseThrow().status());
+    }
+
+    @Test
+    void sensitiveDataRaisesToLevelFourAndAddsSecurity() {
+        Verdict v = check(Fixtures.warehouse().replace("x-castle-classification: internal",
+                "x-castle-classification: sensitive"));
+        assertEquals(4, v.level());
+        assertTrue(v.requiredApprovals().stream().anyMatch(a -> a.team().equals("security-reviewers")));
+        assertEquals(Verdict.Status.AT_APPROVAL, control(v, "not-self-approved").orElseThrow().status());
+        assertEquals(Verdict.Status.PASS, control(v, "classification-declared").orElseThrow().status());
+    }
+
+    @Test
+    void requestedLevelCanRaiseButNotLower() {
+        String dev = Fixtures.warehouse().replace("x-castle-environment: prod", "x-castle-environment: dev");
+        assertEquals(2, check(dev.replace("  x-castle-owner:", "  x-castle-level: 2\n  x-castle-owner:")).level());
+        assertEquals(3, check(Fixtures.warehouse().replace("  x-castle-owner:", "  x-castle-level: 0\n  x-castle-owner:")).level());
+    }
+
+    @Test
+    void shorthandRaiseRulesFromTheDesignDocsWork() {
+        Profile p = Profile.fromYaml("""
+                profile:
+                  default: 1
+                  raise_if: { env=prod: 3, classification=sensitive: 4 }
+                """);
+        assertEquals(2, p.raiseIf().size());
+        assertEquals(3, castle.check("m", Fixtures.warehouse(), p, catalog).level());
+    }
+
+    @Test
+    void invalidModelFailsModelValid() {
+        Verdict v = check(Fixtures.warehouse().replace("asyncapi: 3.0.0", "asyncapi: 2.6.0"));
+        assertEquals(Verdict.Outcome.FAIL, v.verdict());
+        assertEquals(Verdict.Status.FAIL, control(v, "model-valid").orElseThrow().status());
+    }
+
+    @Test
+    void verdictCarriesTheModelHash() {
+        assertEquals(castle.hash(Fixtures.warehouse()), check(Fixtures.warehouse()).modelHash());
+    }
+}

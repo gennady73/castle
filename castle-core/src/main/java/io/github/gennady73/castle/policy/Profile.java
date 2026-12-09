@@ -1,0 +1,127 @@
+package io.github.gennady73.castle.policy;
+
+import io.github.gennady73.castle.model.YamlLoader;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The per-organization plug-in: default level, rules that raise it, capacity limits, allowed
+ * classifications, and which team or group stands behind each human role.
+ */
+public record Profile(
+        int defaultLevel,
+        List<RaiseRule> raiseIf,
+        Limits limits,
+        List<String> classifications,
+        List<String> securityReviewClassifications,
+        List<String> environments,
+        Map<String, String> roles) {
+
+    /** Raises the level to {@code level} when every condition in {@code when} matches. */
+    public record RaiseRule(Map<String, String> when, int level) {
+        public String describe() {
+            StringBuilder sb = new StringBuilder();
+            when.forEach((k, v) -> {
+                if (!sb.isEmpty()) {
+                    sb.append(", ");
+                }
+                sb.append(k).append('=').append(v);
+            });
+            return sb.toString();
+        }
+    }
+
+    public record Limits(Long maxPartitions, Long maxRetentionMs, Long maxReplicas) {
+    }
+
+    /** Role value meaning "the team that owns the topic in question". */
+    public static final String OWNER_TEAM = "owner-team";
+
+    public static Profile defaults() {
+        return new Profile(1, List.of(), new Limits(null, null, null),
+                List.of("public", "internal", "sensitive", "secret"),
+                List.of("sensitive", "secret"),
+                List.of("dev", "test", "prod"),
+                Map.of("human:data-owner", OWNER_TEAM));
+    }
+
+    /** Team id behind a role such as {@code human:security}, or {@link #OWNER_TEAM}. */
+    public String teamForRole(String role) {
+        String value = roles.get(role);
+        if (value == null) {
+            return null;
+        }
+        return value.startsWith("team:") ? value.substring("team:".length()) : value;
+    }
+
+    @SuppressWarnings("unchecked")
+    public static Profile fromYaml(String text) {
+        Object root = YamlLoader.load(text).root();
+        if (!(root instanceof Map<?, ?> raw)) {
+            throw new IllegalArgumentException("Profile must be a YAML object");
+        }
+        Map<String, Object> m = (Map<String, Object>) raw;
+        if (m.get("profile") instanceof Map<?, ?> nested) {
+            m = (Map<String, Object>) nested;
+        }
+        Profile d = defaults();
+        int defaultLevel = m.get("default") instanceof Number n ? n.intValue() : d.defaultLevel();
+        if (defaultLevel < 0 || defaultLevel > 5) {
+            throw new IllegalArgumentException("profile.default must be between 0 and 5");
+        }
+        List<RaiseRule> rules = new ArrayList<>();
+        Object raise = m.get("raise_if");
+        if (raise instanceof List<?> list) {
+            for (Object item : list) {
+                if (item instanceof Map<?, ?> rule) {
+                    Map<String, String> when = new LinkedHashMap<>();
+                    if (rule.get("when") instanceof Map<?, ?> w) {
+                        w.forEach((k, v) -> when.put(String.valueOf(k), String.valueOf(v)));
+                    }
+                    int level = rule.get("level") instanceof Number n ? n.intValue() : 0;
+                    rules.add(new RaiseRule(when, level));
+                }
+            }
+        } else if (raise instanceof Map<?, ?> shorthand) {
+            // Shorthand from the design docs: { env=prod: 3, classification=sensitive: 4 }
+            shorthand.forEach((k, v) -> {
+                String key = String.valueOf(k);
+                int eq = key.indexOf('=');
+                if (eq > 0 && v instanceof Number n) {
+                    String field = key.substring(0, eq).trim();
+                    if (field.equals("env")) {
+                        field = "environment";
+                    }
+                    rules.add(new RaiseRule(Map.of(field, key.substring(eq + 1).trim()), n.intValue()));
+                }
+            });
+        }
+        Limits limits = d.limits();
+        if (m.get("limits") instanceof Map<?, ?> l) {
+            limits = new Limits(longOrNull(l.get("maxPartitions")), longOrNull(l.get("maxRetentionMs")),
+                    longOrNull(l.get("maxReplicas")));
+        }
+        Map<String, String> roles = new LinkedHashMap<>(d.roles());
+        if (m.get("roles") instanceof Map<?, ?> r) {
+            r.forEach((k, v) -> roles.put(String.valueOf(k), String.valueOf(v)));
+        }
+        return new Profile(defaultLevel, List.copyOf(rules), limits,
+                stringList(m.get("classifications"), d.classifications()),
+                stringList(m.get("securityReviewClassifications"), d.securityReviewClassifications()),
+                stringList(m.get("environments"), d.environments()),
+                Map.copyOf(roles));
+    }
+
+    private static Long longOrNull(Object o) {
+        return o instanceof Number n ? n.longValue() : null;
+    }
+
+    private static List<String> stringList(Object o, List<String> fallback) {
+        if (o instanceof List<?> list) {
+            return list.stream().map(String::valueOf).toList();
+        }
+        return fallback;
+    }
+}

@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=../../schema/castle-model.schema.json
+asyncapi: 3.0.0
+info:
+  title: warehouse-service
+  version: 1.0.0
+  description: Reserves stock for accepted orders.
+  x-castle-owner: team-warehouse
+  x-castle-environment: prod
+channels:
+  orderCreated:
+    address: orders.order-created.v1
+    messages:
+      orderCreated:
+        payload:
+          schemaFormat: application/vnd.apache.avro;version=1.9.0
+          schema:
+            $ref: ./schemas/order-created-v1.avsc
+  stockReserved:
+    address: warehouse.stock-reserved.v1
+    x-castle-purpose: One event per order whose stock was reserved.
+    x-castle-classification: internal
+    x-castle-overrides:
+      partitions: 6
+    messages:
+      stockReserved:
+        payload:
+          type: object
+          properties:
+            orderId: { type: string }
+            reservedAt: { type: string, format: date-time }
+operations:
+  consumeOrderCreated:
+    action: receive
+    channel:
+      $ref: '#/channels/orderCreated'
+    x-castle-rates:
+      messagesPerSecond: 200
+    x-castle-access:
+      principal: warehouse-service
+  publishStockReserved:
+    action: send
+    channel:
+      $ref: '#/channels/stockReserved'
+    x-castle-rates:
+      messagesPerSecond: 150
+    x-castle-access:
+      principal: warehouse-service

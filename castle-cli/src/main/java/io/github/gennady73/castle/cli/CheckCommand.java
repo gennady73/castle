@@ -1,0 +1,91 @@
+package io.github.gennady73.castle.cli;
+
+import io.github.gennady73.castle.Castle;
+import io.github.gennady73.castle.model.Finding;
+import io.github.gennady73.castle.model.ModelParseException;
+import io.github.gennady73.castle.policy.Verdict;
+import java.io.PrintWriter;
+import java.nio.file.Path;
+import java.util.concurrent.Callable;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
+import picocli.CommandLine.Parameters;
+import picocli.CommandLine.Spec;
+import picocli.CommandLine.Model.CommandSpec;
+
+@Command(name = "check", mixinStandardHelpOptions = true,
+        description = {"Run the request check on a model.",
+                "Exit codes: 0 PASS, 1 FAIL, 3 NEEDS_APPROVAL, 2 bad input."})
+final class CheckCommand implements Callable<Integer> {
+
+    @Parameters(index = "0", description = "The model: an AsyncAPI 3 file with x-castle extensions.")
+    Path model;
+
+    @Option(names = "--profile", description = "Organization profile (YAML). Default: level 1, no limits.")
+    Path profile;
+
+    @Option(names = "--catalog", description = "Catalog snapshot (JSON). Default: empty.")
+    Path catalog;
+
+    @Option(names = "--format", defaultValue = "text", description = "text or json. Default: ${DEFAULT-VALUE}.")
+    String format;
+
+    @Option(names = "--out", description = "Also write the verdict JSON to this file.")
+    Path out;
+
+    @Spec
+    CommandSpec spec;
+
+    @Override
+    public Integer call() {
+        PrintWriter w = spec.commandLine().getOut();
+        Verdict verdict;
+        try {
+            verdict = new Castle().check(model.toString(), Inputs.read(model), Inputs.profile(profile),
+                    Inputs.catalog(catalog));
+        } catch (ModelParseException e) {
+            spec.commandLine().getErr().printf("%s:%d:%d: not valid YAML: %s%n", model, e.range().startLine(),
+                    e.range().startColumn(), e.getMessage());
+            return CastleCli.EXIT_FAIL;
+        }
+        String json = Inputs.json(verdict);
+        if (out != null) {
+            Inputs.write(out, json + System.lineSeparator());
+        }
+        if ("json".equals(format)) {
+            w.println(json);
+        } else {
+            printText(w, verdict);
+        }
+        w.flush();
+        return switch (verdict.verdict()) {
+            case PASS -> CastleCli.EXIT_PASS;
+            case FAIL -> CastleCli.EXIT_FAIL;
+            case NEEDS_APPROVAL -> CastleCli.EXIT_NEEDS_APPROVAL;
+        };
+    }
+
+    private void printText(PrintWriter w, Verdict v) {
+        w.printf("%s  level %d  (%s)%n", v.verdict(), v.level(), String.join("; ", v.levelReasons()));
+        w.printf("model %s%n", v.modelHash());
+        for (Verdict.ControlResult c : v.controls()) {
+            String mark = switch (c.status()) {
+                case PASS -> "+";
+                case FAIL -> "x";
+                case NEEDS_APPROVAL -> "o";
+                case NOT_APPLICABLE -> "-";
+                case AT_APPROVAL -> "~";
+            };
+            w.printf("%s %-24s %-22s %s%n", mark, c.id(), c.intent(), c.status());
+            for (Finding f : c.findings()) {
+                w.printf("    %s:%d:%d: %s%n", model, f.range().startLine(), f.range().startColumn(), f.message());
+            }
+        }
+        if (!v.requiredApprovals().isEmpty()) {
+            w.println("Required approvals:");
+            for (Verdict.RequiredApproval a : v.requiredApprovals()) {
+                w.printf("  o %s (%s): %s%n", a.team(), a.control(), a.reason());
+            }
+        }
+    }
+}

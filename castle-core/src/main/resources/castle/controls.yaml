@@ -1,0 +1,91 @@
+# Castle control catalogue (provisional).
+#
+# Each control serves one of the seven governance intents, applies from a minimum level,
+# is performed by a machine or by a human role, and runs at a given time.
+# Machine controls are implemented in Java by id (policy/MachineChecks.java).
+# Human controls become required approvals (policy/HumanRequirements.java).
+# The full catalogue is still an open design task: see docs/open-questions.md.
+controls:
+  - id: model-valid
+    intent: traceability
+    level: 0
+    by: machine
+    when: request
+    description: The model is valid AsyncAPI 3.x with readable Castle extensions.
+
+  - id: capacity-limits
+    intent: shared-capacity
+    level: 0
+    by: machine
+    when: request
+    description: Partitions, retention and replicas of new topics are within the profile limits.
+
+  - id: owner-exists
+    intent: ownership
+    level: 1
+    by: machine
+    when: request
+    description: The model names an owner team that exists in the catalog.
+
+  - id: naming-prefix
+    intent: ownership
+    level: 1
+    by: machine
+    when: request
+    description: New topics are named under one of the owner team's prefixes.
+
+  - id: request-recorded
+    intent: traceability
+    level: 1
+    by: machine
+    when: request
+    description: The request is identified by its model hash and recorded with the verdict.
+
+  - id: purpose-and-schema
+    intent: purpose
+    level: 2
+    by: machine
+    when: request
+    description: Every new topic states its purpose, and every message has a payload schema.
+
+  - id: owner-approves-access
+    intent: access-control
+    level: 3
+    by: human:data-owner
+    when: request
+    description: Reading or writing another team's topic needs that team's approval.
+
+  - id: classification-declared
+    intent: compliance
+    level: 4
+    by: machine
+    when: request
+    description: Every new topic declares a classification allowed by the profile.
+
+  - id: not-self-approved
+    intent: separation-of-duties
+    level: 4
+    by: machine
+    when: approval
+    description: At least one approval comes from someone other than the requester.
+
+  - id: classification-ok
+    intent: compliance
+    level: 4
+    by: human:security
+    when: request
+    description: Security reviews topics with a sensitive or secret classification.
+
+  - id: access-recertified
+    intent: access-control
+    level: 5
+    by: human:data-owner
+    when: every 90d
+    description: The data owner certifies existing access again.
+
+  - id: no-drift
+    intent: traceability
+    level: 5
+    by: machine
+    when: daily
+    description: The running cluster matches the approved state.

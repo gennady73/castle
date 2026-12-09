@@ -1,0 +1,64 @@
+package io.github.gennady73.castle.approval;
+
+import io.github.gennady73.castle.catalog.Catalog;
+import io.github.gennady73.castle.policy.Verdict;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Decides whether the approvals on a merge request satisfy its verdict. Forge independent: an
+ * adapter for GitHub or GitLab reads who approved and calls this.
+ *
+ * <p>Rules: the requester never counts as an approver, at any level. At level 4 and above
+ * ({@code not-self-approved}) at least one approval from someone other than the requester is
+ * required even when no other control asks for one.
+ */
+public final class ApprovalEvaluator {
+
+    private ApprovalEvaluator() {
+    }
+
+    public static ApprovalResult evaluate(Verdict verdict, Approvals approvals, Catalog catalog) {
+        List<String> messages = new ArrayList<>();
+        if (verdict.verdict() == Verdict.Outcome.FAIL) {
+            messages.add("The request check failed. Fix the findings before approvals count.");
+            return new ApprovalResult(ApprovalResult.Outcome.BLOCKED, verdict.modelHash(), List.of(), messages);
+        }
+        if (approvals.modelHash() != null && !approvals.modelHash().equals(verdict.modelHash())) {
+            messages.add("The approvals were given for " + approvals.modelHash() + ", but the model is now "
+                    + verdict.modelHash() + ". The model changed, so it must be approved again.");
+            return new ApprovalResult(ApprovalResult.Outcome.BLOCKED, verdict.modelHash(), List.of(), messages);
+        }
+
+        List<String> eligible = approvals.approvers().stream()
+                .filter(a -> !a.equalsIgnoreCase(String.valueOf(approvals.requester())))
+                .distinct()
+                .toList();
+        if (eligible.size() < approvals.approvers().size()) {
+            messages.add("The requester's own approval does not count.");
+        }
+
+        List<ApprovalResult.Item> items = new ArrayList<>();
+        for (Verdict.RequiredApproval req : verdict.requiredApprovals()) {
+            Optional<Catalog.Team> team = catalog.team(req.team());
+            String by = team.flatMap(t -> eligible.stream().filter(t::hasMember).findFirst()).orElse(null);
+            if (team.isEmpty()) {
+                messages.add("Team '" + req.team() + "' for " + req.control() + " is not in the catalog.");
+            }
+            items.add(new ApprovalResult.Item(req.control(), req.team(), req.reason(), by));
+        }
+
+        boolean needsIndependent = verdict.controls().stream()
+                .anyMatch(c -> c.id().equals("not-self-approved") && c.status() == Verdict.Status.AT_APPROVAL);
+        if (needsIndependent) {
+            String by = eligible.isEmpty() ? null : eligible.get(0);
+            items.add(new ApprovalResult.Item("not-self-approved", "anyone but the requester",
+                    "Level " + verdict.level() + " needs at least one independent approval", by));
+        }
+
+        boolean all = items.stream().allMatch(ApprovalResult.Item::satisfied);
+        return new ApprovalResult(all ? ApprovalResult.Outcome.MERGEABLE : ApprovalResult.Outcome.WAITING,
+                verdict.modelHash(), List.copyOf(items), List.copyOf(messages));
+    }
+}

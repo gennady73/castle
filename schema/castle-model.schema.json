@@ -1,0 +1,121 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/gennady73/castle/schema/castle-model.schema.json",
+  "title": "Castle model",
+  "description": "The subset of AsyncAPI 3.0 that Castle reads, plus the x-castle extensions. Used by YAML-aware editors for field completion and validation. It is not a full AsyncAPI schema: other AsyncAPI fields are allowed and ignored.",
+  "type": "object",
+  "required": ["asyncapi", "info"],
+  "properties": {
+    "asyncapi": {
+      "type": "string",
+      "pattern": "^3\\.",
+      "description": "AsyncAPI version. Castle phase 1 reads 3.x.",
+      "examples": ["3.0.0"]
+    },
+    "info": {
+      "type": "object",
+      "required": ["title", "version"],
+      "properties": {
+        "title": { "type": "string", "description": "Service name." },
+        "version": { "type": "string" },
+        "description": { "type": "string" },
+        "x-castle-owner": {
+          "type": "string",
+          "description": "Ownership: the team that owns this service and the topics it creates. Must exist in the catalog."
+        },
+        "x-castle-environment": {
+          "type": "string",
+          "description": "Target environment. Profile rules can raise the governance level for it.",
+          "examples": ["dev", "test", "prod"]
+        },
+        "x-castle-level": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "description": "Optional requested governance level. The computed level is never lower than the profile's."
+        }
+      }
+    },
+    "channels": {
+      "type": "object",
+      "description": "Topics this service creates or uses, keyed by a local id.",
+      "additionalProperties": { "$ref": "#/definitions/channel" }
+    },
+    "operations": {
+      "type": "object",
+      "description": "What this service does with each channel.",
+      "additionalProperties": { "$ref": "#/definitions/operation" }
+    },
+    "components": { "type": "object" }
+  },
+  "definitions": {
+    "channel": {
+      "type": "object",
+      "required": ["address"],
+      "properties": {
+        "address": { "type": "string", "description": "The topic name." },
+        "x-castle-purpose": {
+          "type": "string",
+          "description": "Purpose: why the data exists, in plain words."
+        },
+        "x-castle-classification": {
+          "type": "string",
+          "description": "Compliance: data classification. Allowed values come from the organization profile.",
+          "examples": ["public", "internal", "sensitive", "secret"]
+        },
+        "x-castle-overrides": {
+          "type": "object",
+          "description": "Decisions that differ from platform defaults. Only overrides are stored and shown.",
+          "properties": {
+            "partitions": { "type": "integer", "minimum": 1 },
+            "replicas": { "type": "integer", "minimum": 1 },
+            "retention.ms": { "type": "integer", "minimum": -1 },
+            "cleanup.policy": { "type": "string", "enum": ["delete", "compact", "compact,delete"] }
+          },
+          "additionalProperties": { "type": ["string", "number", "boolean"] }
+        },
+        "messages": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "$ref": { "type": "string" },
+              "payload": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+    "operation": {
+      "type": "object",
+      "required": ["action", "channel"],
+      "properties": {
+        "action": { "type": "string", "enum": ["send", "receive"] },
+        "channel": {
+          "type": "object",
+          "required": ["$ref"],
+          "properties": {
+            "$ref": { "type": "string", "pattern": "^#/channels/" }
+          }
+        },
+        "x-castle-rates": {
+          "type": "object",
+          "description": "Expected load. Trial-run thresholds will be derived from it.",
+          "properties": {
+            "messagesPerSecond": { "type": "number", "minimum": 0 },
+            "avgMessageBytes": { "type": "integer", "minimum": 0 },
+            "peakFactor": { "type": "number", "minimum": 1 },
+            "maxConsumerLag": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "x-castle-access": {
+          "type": "object",
+          "description": "Access control: which client principal performs this operation.",
+          "properties": {
+            "principal": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

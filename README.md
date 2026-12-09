@@ -6,8 +6,21 @@ against the organization's governance level, shows it as a live diagram,
 proves it in a trial run, and hands a reviewed change to the deployment
 pipeline.
 
-> Status: concept. This repository holds the vision and concept documents.
-> There is no code yet.
+> Status: phase 1 in progress. The core library and CLI run the request check, approval
+> evaluation, value completion and Mermaid diagrams. See [architecture](docs/architecture.md).
+
+## Try it
+
+Needs JDK 21 and Maven.
+
+```sh
+mvn -q package
+cd examples/orders-warehouse
+java -jar ../../castle-cli/target/castle.jar check warehouse-service.asyncapi.yaml \
+  --profile profile.yaml --catalog catalog.json
+```
+
+More commands are in the [example README](examples/orders-warehouse/README.md).
 
 ## The problem
 
@@ -41,6 +54,8 @@ simple design -> evaluation (trial run) -> solution -> deploy
 ## Documents
 
 - [Vision](docs/vision.md): who Castle is for, what it will and won't do, and the phases.
+- [Architecture](docs/architecture.md) and [decision records](docs/adr/).
+- [Phase 1 scenario](docs/scenarios/phase-1.md).
 - Concepts
   - [Governance ladder](docs/concepts/governance-ladder.md): the seven intents, levels 0 to 5, and the algorithm.
   - [Model](docs/concepts/model.md): AsyncAPI plus Castle extensions as the source of truth.
@@ -75,4 +90,4 @@ its product names and refers to itself as a tool *for* Apache Kafka.
 
 ## License
 
-To be decided.
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
