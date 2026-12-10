@@ -139,6 +139,10 @@ public final class PolicyEngine {
             }
             case "purpose-and-schema" -> purposeAndSchema(ctx, out);
             case "classification-declared" -> classificationDeclared(ctx, out);
+            case "replication-floor" -> replicationFloor(ctx, out);
+            case "principal-declared" -> principalDeclared(ctx, out);
+            case "group-naming" -> groupNaming(ctx, out);
+            case "least-privilege-acls" -> leastPrivilegeAcls(ctx, out);
             default -> out.add(new Finding("Castle has no implementation for machine control '" + control.id() + "'",
                     "", ctx.doc.rangeOf("")));
         }
@@ -151,7 +155,129 @@ public final class PolicyEngine {
             limit(ctx, out, ch, "partitions", limits.maxPartitions(), "partitions");
             limit(ctx, out, ch, "retention.ms", limits.maxRetentionMs(), "retention.ms");
             limit(ctx, out, ch, "replicas", limits.maxReplicas(), "replicas");
+            limit(ctx, out, ch, "retention.bytes", limits.maxRetentionBytes(), "retention.bytes");
+            limit(ctx, out, ch, "max.message.bytes", limits.maxMessageBytes(), "max.message.bytes");
         }
+    }
+
+    /**
+     * New topics keep enough copies: {@code replicas} is at least the profile's
+     * {@code minReplicas}, and {@code min.insync.replicas} is below {@code replicas}, so writes
+     * continue while one broker is down. Settings the model leaves out come from the
+     * platform defaults and are not checked here.
+     */
+    private static void replicationFloor(Context ctx, List<Finding> out) {
+        Long min = ctx.profile.limits().minReplicas();
+        for (CastleModel.Channel ch : ctx.ownedChannels()) {
+            Object replicas = ch.topicSettings().get("replicas");
+            Object insync = ch.topicSettings().get("min.insync.replicas");
+            Long r = asLong(replicas);
+            if (replicas != null && r == null) {
+                String at = ch.settingPointers().get("replicas");
+                out.add(new Finding("replicas on '" + ch.address() + "' must be a number", at, ctx.doc.rangeOf(at)));
+                continue;
+            }
+            if (min != null && r != null && r < min) {
+                String at = ch.settingPointers().get("replicas");
+                out.add(new Finding("replicas " + r + " on '" + ch.address() + "' is below the minimum of " + min,
+                        at, ctx.doc.rangeOf(at)));
+            }
+            Long isr = asLong(insync);
+            if (r != null && isr != null && isr >= r) {
+                String at = ch.settingPointers().get("min.insync.replicas");
+                out.add(new Finding("min.insync.replicas " + isr + " on '" + ch.address() + "' must be below replicas ("
+                        + r + "), or writes stop whenever one broker is down", at, ctx.doc.rangeOf(at)));
+            }
+        }
+    }
+
+    private static Long asLong(Object v) {
+        if (v instanceof Number n) {
+            return n.longValue();
+        }
+        if (v instanceof String s) {
+            try {
+                return Long.parseLong(s.trim());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /** Every operation names the principal that will run it, so access can be granted to someone. */
+    private static void principalDeclared(Context ctx, List<Finding> out) {
+        for (CastleModel.Operation op : ctx.model.operations()) {
+            if (op.principal() == null || op.principal().isBlank()) {
+                out.add(new Finding("Operation '" + op.id() + "' has no x-castle-access.principal: name the "
+                        + "service account that runs it", op.pointer(), ctx.doc.rangeOf(op.pointer())));
+            }
+        }
+    }
+
+    /**
+     * A consumer group belongs to its principal: it is the principal's name, or starts with
+     * {@code <principal>.}. The group comes from {@code x-castle-access.group} and defaults to the
+     * principal, as in the generated ACLs.
+     */
+    private static void groupNaming(Context ctx, List<Finding> out) {
+        for (CastleModel.Operation op : ctx.model.operations()) {
+            String principal = op.principal();
+            if (!op.isReceive() || principal == null || principal.isBlank()) {
+                continue; // principal-declared reports a missing principal
+            }
+            String pointer = groupPointer(op);
+            String group = groupOf(ctx, op);
+            if (!group.equals(principal) && !group.startsWith(principal + ".")) {
+                out.add(new Finding("Consumer group '" + group + "' of operation '" + op.id() + "' must be '"
+                        + principal + "' or start with '" + principal + ".'", pointer, ctx.doc.rangeOf(pointer)));
+            }
+        }
+    }
+
+    /**
+     * Access is granted to exact names only: no wildcard or parameter in a principal, a consumer
+     * group, or the address of a channel an operation uses, since each would become a broad ACL.
+     */
+    private static void leastPrivilegeAcls(Context ctx, List<Finding> out) {
+        for (CastleModel.Operation op : ctx.model.operations()) {
+            String accessPointer = Pointers.child(op.pointer(), Extensions.ACCESS);
+            if (op.principal() != null && broad(op.principal())) {
+                String at = Pointers.child(accessPointer, "principal");
+                out.add(new Finding("Principal '" + op.principal() + "' of operation '" + op.id()
+                        + "' must be an exact name, not a pattern", at, ctx.doc.rangeOf(at)));
+            }
+            if (op.isReceive() && op.principal() != null) {
+                String group = groupOf(ctx, op);
+                if (broad(group)) {
+                    String at = groupPointer(op);
+                    out.add(new Finding("Consumer group '" + group + "' of operation '" + op.id()
+                            + "' must be an exact name, not a pattern", at, ctx.doc.rangeOf(at)));
+                }
+            }
+            if (op.channelId() != null) {
+                ctx.model.channel(op.channelId()).filter(ch -> ch.address() != null && broad(ch.address()))
+                        .ifPresent(ch -> {
+                            String at = Pointers.child(ch.pointer(), "address");
+                            out.add(new Finding("Operation '" + op.id() + "' uses '" + ch.address()
+                                    + "': access is granted to one exact topic, not a pattern or parameter",
+                                    at, ctx.doc.rangeOf(at)));
+                        });
+            }
+        }
+    }
+
+    private static boolean broad(String name) {
+        return name.contains("*") || name.contains("{") || name.contains("?");
+    }
+
+    private static String groupPointer(CastleModel.Operation op) {
+        return Pointers.child(Pointers.child(op.pointer(), Extensions.ACCESS), "group");
+    }
+
+    private static String groupOf(Context ctx, CastleModel.Operation op) {
+        Object g = ctx.doc.at(groupPointer(op));
+        return g instanceof String s && !s.isBlank() ? s : op.principal();
     }
 
     private static void limit(Context ctx, List<Finding> out, CastleModel.Channel ch, String key,

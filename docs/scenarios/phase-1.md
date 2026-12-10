@@ -7,7 +7,8 @@ People in the example are invented.
 ## Setup, done once by the platform team
 
 - `profile.yaml`: default level 1; `environment=prod` raises to 3; `classification=sensitive`
-  to 4; limits of 24 partitions, 30 days retention, 3 replicas; data owner = the topic's owner
+  to 4; limits of 24 partitions, 30 days and 100 GiB retention, 1 MiB messages, at most and at least
+  3 replicas; data owner = the topic's owner
   team; security = `security-reviewers`.
 - `catalog.json`: teams with prefixes and members, existing topics with owners. A scheduled
   job will refresh it (source still open).
@@ -31,7 +32,8 @@ People in the example are invented.
 
    ```
    NEEDS_APPROVAL  level 3  (profile default: 1; raised by environment=prod: 3)
-   + model-valid  + capacity-limits  + owner-exists  + naming-prefix  + request-recorded  + purpose-and-schema
+   + model-valid  + capacity-limits  + replication-floor  + owner-exists  + naming-prefix
+   + principal-declared  + group-naming  + request-recorded  + purpose-and-schema  + least-privilege-acls
    o owner-approves-access    access-control         NEEDS_APPROVAL
    Required approvals:
      o team-orders (owner-approves-access): team-warehouse wants to read 'orders.order-created.v1', owned by team-orders
@@ -57,6 +59,10 @@ People in the example are invented.
 | `x-castle-classification: sensitive` | Level 4; `security-reviewers` added; at least one independent approval required |
 | `partitions: 48` on the new topic | `capacity-limits` FAIL at that line; nothing reaches a human |
 | New topic named outside `warehouse.` | `naming-prefix` FAIL |
+| `replicas: 2`, or `min.insync.replicas` equal to `replicas` | `replication-floor` FAIL |
+| An operation without `x-castle-access.principal` | `principal-declared` FAIL |
+| Consumer group `billing-reader` for principal `warehouse-service` | `group-naming` FAIL: the group must be `warehouse-service` or start with `warehouse-service.` |
+| Consumer group `warehouse-service.*`, or a `{param}` in a topic address | `least-privilege-acls` FAIL (level 3 and up) |
 | Model changed after approval | Model hash changes; approvals for the old hash are BLOCKED as stale |
 
 ## Done when

@@ -82,11 +82,23 @@ controls:
     level: 0
     by: machine
     when: request
+  - id: replication-floor     # shared capacity
+    level: 0
+    by: machine
+    when: request
   - id: owner-exists          # ownership
     level: 1
     by: machine
     when: request
     evidence: owner team id
+  - id: principal-declared    # access control
+    level: 1
+    by: machine
+    when: request
+  - id: group-naming          # ownership
+    level: 1
+    by: machine
+    when: request
   - id: request-recorded      # traceability
     level: 1
     by: machine
@@ -98,6 +110,10 @@ controls:
   - id: owner-approves-read   # access control
     level: 3
     by: human:data-owner
+    when: request
+  - id: least-privilege-acls  # access control
+    level: 3
+    by: machine
     when: request
   - id: not-self-approved     # separation of duties
     level: 4
@@ -117,7 +133,12 @@ controls:
     when: daily
 ```
 
-This list is illustrative. The full catalogue is an open design task.
+This list is illustrative; the catalogue Castle ships is
+[controls.yaml](../../castle-core/src/main/resources/castle/controls.yaml). Phase A of the
+controls proposal added `replication-floor`, `principal-declared`, `group-naming` and
+`least-privilege-acls`, and extended `capacity-limits` to `retention.bytes` and
+`max.message.bytes`. Phase B (throughput budget, schema compatibility) needs live data and
+comes later.
 
 ### Organization profile
 

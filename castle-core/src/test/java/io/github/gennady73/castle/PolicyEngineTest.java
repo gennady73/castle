@@ -192,4 +192,122 @@ class PolicyEngineTest {
         assertTrue(owner.findings().get(0).message().contains("owned by 'kaas-sbx-a', which is not a team in the catalog"),
                 owner.findings().toString());
     }
+
+    // ------------------------------------------------------------------ controls phase A
+
+    private static final String STOCK_BINDING = """
+                  kafka:
+                    partitions: 6
+            """;
+
+    private static String withStockBinding(String binding) {
+        return Fixtures.warehouse().replace(STOCK_BINDING, binding);
+    }
+
+    @Test
+    void phaseAControlsPassOnTheExamples() {
+        for (String model : List.of(Fixtures.warehouse(), Fixtures.orders())) {
+            Verdict v = check(model);
+            for (String id : List.of("replication-floor", "principal-declared", "group-naming", "least-privilege-acls")) {
+                assertEquals(Verdict.Status.PASS, control(v, id).orElseThrow().status(), id + " " + v.allFindings());
+            }
+        }
+    }
+
+    @Test
+    void replicasBelowTheFloorFail() {
+        String model = withStockBinding("""
+                  kafka:
+                    partitions: 6
+                    replicas: 2
+            """);
+        Verdict.ControlResult floor = control(check(model), "replication-floor").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, floor.status());
+        assertTrue(floor.findings().get(0).message().contains("below the minimum of 3"), floor.findings().toString());
+        int line = floor.findings().get(0).range().startLine();
+        assertTrue(model.lines().toList().get(line - 1).contains("replicas: 2"));
+    }
+
+    @Test
+    void minInsyncReplicasMustStayBelowReplicas() {
+        String model = withStockBinding("""
+                  kafka:
+                    partitions: 6
+                    replicas: 3
+                    topicConfiguration:
+                      min.insync.replicas: 3
+            """);
+        Verdict.ControlResult floor = control(check(model), "replication-floor").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, floor.status());
+        assertTrue(floor.findings().get(0).message().contains("must be below replicas (3)"), floor.findings().toString());
+
+        String ok = model.replace("min.insync.replicas: 3", "min.insync.replicas: 2");
+        assertEquals(Verdict.Status.PASS, control(check(ok), "replication-floor").orElseThrow().status());
+    }
+
+    @Test
+    void retentionBytesAndMessageSizeHaveLimits() {
+        String model = withStockBinding("""
+                  kafka:
+                    partitions: 6
+                    topicConfiguration:
+                      retention.bytes: 214748364800
+                      max.message.bytes: 10485760
+            """);
+        Verdict.ControlResult cap = control(check(model), "capacity-limits").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, cap.status());
+        assertEquals(2, cap.findings().size(), cap.findings().toString());
+        assertTrue(cap.findings().get(0).message().startsWith("retention.bytes"));
+        assertTrue(cap.findings().get(1).message().startsWith("max.message.bytes"));
+    }
+
+    @Test
+    void operationWithoutPrincipalFailsAtLevelOne() {
+        String model = Fixtures.warehouse().replace("""
+                    x-castle-rates:
+                      messagesPerSecond: 150
+                    x-castle-access:
+                      principal: warehouse-service
+                """, """
+                    x-castle-rates:
+                      messagesPerSecond: 150
+                """);
+        Verdict.ControlResult p = control(check(model), "principal-declared").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, p.status());
+        assertTrue(p.findings().get(0).message().contains("'publishStockReserved'"), p.findings().toString());
+    }
+
+    @Test
+    void consumerGroupMustBelongToItsPrincipal() {
+        String model = Fixtures.warehouse().replace("      principal: warehouse-service\n  publishStockReserved:",
+                "      principal: warehouse-service\n      group: billing-reader\n  publishStockReserved:");
+        Verdict.ControlResult g = control(check(model), "group-naming").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, g.status());
+        int line = g.findings().get(0).range().startLine();
+        assertTrue(model.lines().toList().get(line - 1).contains("group: billing-reader"));
+
+        String ok = model.replace("group: billing-reader", "group: warehouse-service.reservations");
+        assertEquals(Verdict.Status.PASS, control(check(ok), "group-naming").orElseThrow().status());
+    }
+
+    @Test
+    void wildcardGroupFailsLeastPrivilegeAtLevelThree() {
+        String model = Fixtures.warehouse().replace("      principal: warehouse-service\n  publishStockReserved:",
+                "      principal: warehouse-service\n      group: warehouse-service.*\n  publishStockReserved:");
+        Verdict v = check(model);
+        assertEquals(Verdict.Status.FAIL, control(v, "least-privilege-acls").orElseThrow().status());
+        // The prefix rule alone is satisfied, so only least privilege catches the wildcard.
+        assertEquals(Verdict.Status.PASS, control(v, "group-naming").orElseThrow().status());
+
+        String dev = model.replace("x-castle-environment: prod", "x-castle-environment: dev");
+        assertTrue(control(check(dev), "least-privilege-acls").isEmpty(), "least privilege is a level 3 control");
+    }
+
+    @Test
+    void parameterizedAddressFailsLeastPrivilege() {
+        String model = Fixtures.warehouse().replace("warehouse.stock-reserved.v1", "warehouse.stock-reserved.{region}");
+        Verdict.ControlResult lp = control(check(model), "least-privilege-acls").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, lp.status());
+        assertTrue(lp.findings().get(0).message().contains("one exact topic"), lp.findings().toString());
+    }
 }

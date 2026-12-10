@@ -33,14 +33,23 @@ public record Profile(
         }
     }
 
-    public record Limits(Long maxPartitions, Long maxRetentionMs, Long maxReplicas) {
+    /**
+     * Topic limits for new topics. Each one is optional: {@code null} means no limit.
+     *
+     * @param minReplicas the replication floor; {@code min.insync.replicas} must also stay below
+     *        the replica count so one broker can be down without stopping writes
+     */
+    public record Limits(Long maxPartitions, Long maxRetentionMs, Long maxReplicas, Long minReplicas,
+            Long maxRetentionBytes, Long maxMessageBytes) {
+
+        public static final Limits NONE = new Limits(null, null, null, null, null, null);
     }
 
     /** Role value meaning "the team that owns the topic in question". */
     public static final String OWNER_TEAM = "owner-team";
 
     public static Profile defaults() {
-        return new Profile(1, List.of(), new Limits(null, null, null),
+        return new Profile(1, List.of(), Limits.NONE,
                 List.of("public", "internal", "sensitive", "secret"),
                 List.of("sensitive", "secret"),
                 List.of("dev", "test", "prod"),
@@ -101,7 +110,8 @@ public record Profile(
         Limits limits = d.limits();
         if (m.get("limits") instanceof Map<?, ?> l) {
             limits = new Limits(longOrNull(l.get("maxPartitions")), longOrNull(l.get("maxRetentionMs")),
-                    longOrNull(l.get("maxReplicas")));
+                    longOrNull(l.get("maxReplicas")), longOrNull(l.get("minReplicas")),
+                    longOrNull(l.get("maxRetentionBytes")), longOrNull(l.get("maxMessageBytes")));
         }
         Map<String, String> roles = new LinkedHashMap<>(d.roles());
         if (m.get("roles") instanceof Map<?, ?> r) {
