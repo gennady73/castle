@@ -59,7 +59,7 @@ the API and decides with its own rules.
 - The push time comes from the merge request's diff versions, which GitLab sets. The commit's
   own date isn't trusted, because whoever makes a commit can backdate it (found in the
   sandbox test).
-- If the check can't run, for example on invalid YAML, the check note says so with a link to
+- If the check can't run, for example on invalid YAML, the check note shows the error and links to
   the job log, and the approvals note shows BLOCKED.
 
 ## Limits

@@ -64,15 +64,19 @@ public final class GitLabGate {
     public Read read(long iid, Verdict verdict) throws IOException, InterruptedException {
         GitLabApi.MergeRequest mr = api.mergeRequest(iid);
         Instant head = api.commitDate(mr.sha());
-        Optional<Instant> pushed = api.pushedAt(iid, mr.sha());
-        if (pushed.isPresent() && pushed.get().isAfter(head)) {
-            head = pushed.get();
+        // Until GitLab records the push, nobody can tell when it happened: treat every approval
+        // as stale. The gate waits and the next sweep looks again.
+        Instant pushed = api.pushedAt(iid, mr.sha()).orElse(Instant.now());
+        if (pushed.isAfter(head)) {
+            head = pushed;
         }
         List<String> current = new ArrayList<>();
         List<String> stale = new ArrayList<>();
         for (GitLabApi.Approval a : api.approvals(iid)) {
             if (a.approvedAt() != null && a.approvedAt().isBefore(head)) {
-                stale.add(a.username());
+                if (!a.username().equals(mr.author())) {
+                    stale.add(a.username()); // the author's approval never counts anyway
+                }
             } else {
                 current.add(a.username());
             }

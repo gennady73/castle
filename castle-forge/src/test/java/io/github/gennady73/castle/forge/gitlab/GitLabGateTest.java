@@ -136,6 +136,22 @@ class GitLabGateTest {
     }
 
     @Test
+    void approvalsWaitUntilGitLabRecordsThePush() throws Exception {
+        routes.put(P + "/repository/commits/abc", "{\"committed_date\":\"2026-12-09T07:00:00.000Z\"}");
+        routes.put(P + "/merge_requests/7/versions",
+                "[{\"id\":1,\"head_commit_sha\":\"old\",\"created_at\":\"2026-12-09T08:00:00.000Z\"}]");
+        approvedBy("olivia", "2026-12-09T09:45:00Z");
+        assertEquals(ApprovalResult.Outcome.WAITING, new GitLabGate(api).evaluate(7, verdict, catalog).outcome());
+    }
+
+    @Test
+    void staleMessageLeavesOutTheAuthor() throws Exception {
+        approvedBy("wen", "2026-12-09T08:58:00Z", "olivia", "2026-12-09T08:59:00Z");
+        ApprovalResult r = new GitLabGate(api).evaluate(7, verdict, catalog);
+        assertTrue(r.messages().stream().anyMatch(m -> m.contains("latest commit: olivia.")), r.messages().toString());
+    }
+
+    @Test
     void noteIsCreatedOnceThenUpdated() throws Exception {
         GitLabGate gate = new GitLabGate(api);
         gate.upsertNote(7, "approvals", "first");
