@@ -34,9 +34,10 @@ castle-check:
     # 0 PASS and 3 NEEDS_APPROVAL pass this job; the gate job decides on approvals.
     - rc=0; castle check "$CASTLE_MODEL" --profile "$CASTLE_PROFILE" --catalog "$CASTLE_CATALOG"
         --out castle/verdict.json --format markdown > castle/report.md || rc=$?
-    # 2 is bad input, such as invalid YAML: castle check printed nothing, so say so on the MR.
+    # When the model can't be read (invalid YAML, a missing file), castle check prints no
+    # report, only an error on stderr. Say so on the MR instead of posting an empty note.
     - |
-      if [ "$rc" != 0 ] && [ "$rc" != 1 ] && [ "$rc" != 3 ]; then
+      if [ "$rc" != 0 ] && [ ! -s castle/report.md ]; then
         printf '### Castle check: ERROR\n\nCastle could not check `%s` (exit %s). The job log says why: %s\n' \
           "$CASTLE_MODEL" "$rc" "$CI_JOB_URL" > castle/report.md
       fi
