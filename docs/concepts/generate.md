@@ -1,7 +1,8 @@
 # Generate: from a model to platform resources
 
 `castle generate` turns a model into the resources a platform applies. It only writes files; it
-never reads or changes a cluster. See [ADR 0010](../adr/0010-generators.md).
+never reads or changes a cluster. See [ADR 0010](../adr/0010-generators.md) and
+[ADR 0012](../adr/0012-provision-from-asyncapi-3.md).
 
 It runs the request check first and refuses a model that fails it (exit code 1).
 
@@ -10,7 +11,7 @@ It runs the request check first and refuses a model that fails it (exit code 1).
 | Target | Writes | Status |
 |---|---|---|
 | `strimzi` | `KafkaTopic` and `KafkaUser` custom resources | Available |
-| schema registration | One registration per message schema, applied by GitOps | Next (ADR 0012) |
+| `registry` | A `ConfigMap` with schemas and a `Job` that registers them in a Confluent-compatible schema registry | Available (ADR 0012) |
 
 Every target implements the same `Generator` interface: a checked model in, named files out.
 
@@ -59,6 +60,45 @@ The output for the example models is committed under
 [examples/orders-warehouse/generated/strimzi](../../examples/orders-warehouse/generated/strimzi)
 and doubles as the golden files for the tests. The files validate against the Strimzi `v1`
 CRD schemas.
+
+## Schema registry mapping
+
+The `registry` target registers the value schema of every topic the service writes and owns,
+under the subject `<topic>-value` (the topic name strategy), through the Confluent-compatible
+API. Confluent Schema Registry serves it at its root, Apicurio under `/apis/ccompat/v7`.
+
+| Model | Registered as |
+|---|---|
+| `payload.schema.$ref: ./x.avsc` (or `schemaFormat` with `avro`) | `AVRO`, the file's content |
+| `payload.schema.$ref: ./x.proto` (or `schemaFormat` with `protobuf`) | `PROTOBUF` |
+| an inline payload, or `$ref: '#/components/...'` | `JSON` (the AsyncAPI schema as JSON Schema) |
+| a schema referenced by URL | skipped: it is already in a registry |
+
+It writes two files per service under `schemas/`:
+
+- `castle-schemas-<service>.yaml`: a `ConfigMap` with one request body per subject.
+- `castle-register-<service>.yaml`: a `Job` that posts each body with `curl`. Its name carries a
+  hash of the schemas, so a schema change gives a new Job. Under Argo CD it is a Sync hook,
+  recreated on each sync, and the ConfigMap comes first (sync wave -1).
+
+The registry enforces its compatibility rule. An incompatible change fails the Job with the
+registry's message, and under Argo CD the sync fails, so nothing half-applied goes unnoticed.
+Registering the same schema again changes nothing. A channel with more than one message payload
+is refused, because one subject holds one schema; give each message type its own topic.
+
+```yaml
+profile:
+  generators:
+    registry:
+      url: http://schema-registry.kafka.svc:8080/apis/ccompat/v7   # required
+      namespace: kafka
+      # image: registry.access.redhat.com/ubi9/ubi-minimal:latest  # needs sh and curl
+      # authSecret: registry-credentials                           # keys username, password
+      # argocdHook: false                                          # plain Job, without Argo CD annotations
+```
+
+The output for the example models is committed under
+[examples/orders-warehouse/generated/registry](../../examples/orders-warehouse/generated/registry).
 
 Where the files go, committed by CI after the merge or included in the merge request, is still
 [open question 5](../open-questions.md).

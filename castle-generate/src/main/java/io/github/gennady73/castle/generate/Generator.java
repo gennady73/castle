@@ -4,8 +4,8 @@ import java.util.List;
 
 /**
  * Turns a checked model into platform resources (ADR 0010). A generator writes files only: it
- * never reads or changes a cluster. Targets are chosen by name; Strimzi is the first, a SpecMesh
- * export is planned as a separate phase.
+ * never reads or changes a cluster. Targets are chosen by name: {@code strimzi} and
+ * {@code registry} (ADR 0012).
  */
 public interface Generator {
 

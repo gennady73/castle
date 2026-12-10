@@ -40,7 +40,7 @@ what keeps "clean in the editor" equal to "clean in CI".
 | `castle-forge` | Forge adapters. GitLab: REST v4 client, approval gate, note upsert, scheduled sweep (ADR 0011). GitHub: REST client, approval gate on reviews, comment upsert | castle-core |
 | `castle-cli` | `castle check`, `approvals`, `diagram`, `complete`, `hash`, `catalog build`, `discover`, `generate`, `gitlab gate`, `gitlab note`, `gitlab sweep`, `github gate`, `github note`. All file I/O for the core lives here | castle-core, castle-catalog, castle-discover, castle-generate, castle-forge, picocli |
 
-Planned, not started: schema registration in `castle generate` (ADR 0012), `castle serve` (a thin HTTP wrapper for the web editor spike).
+Planned, not started: `castle serve` (a thin HTTP wrapper for the web editor spike).
 
 ## Core API
 

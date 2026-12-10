@@ -73,7 +73,8 @@ final class GenerateCommand implements Callable<Integer> {
         }
         ModelDocument doc = YamlLoader.load(text);
         List<Generator.GeneratedFile> files = generator.generate(new GenerationInput(
-                AsyncApiReader.read(doc).model(), doc, cat, Generators.settings(profileText, target)));
+                AsyncApiReader.read(doc).model(), doc, cat, Generators.settings(profileText, target),
+                model.toAbsolutePath().getParent()));
         if (out == null) {
             for (int i = 0; i < files.size(); i++) {
                 if (i > 0) {

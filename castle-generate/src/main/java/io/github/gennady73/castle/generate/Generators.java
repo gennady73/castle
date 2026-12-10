@@ -8,7 +8,7 @@ import java.util.Optional;
 /** The generator targets Castle knows, and the profile section that configures them. */
 public final class Generators {
 
-    private static final List<Generator> ALL = List.of(new StrimziGenerator());
+    private static final List<Generator> ALL = List.of(new StrimziGenerator(), new RegistryGenerator());
 
     private Generators() {
     }
