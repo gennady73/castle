@@ -22,6 +22,9 @@ import picocli.CommandLine.Spec;
         subcommands = {GitLabCommand.Gate.class, GitLabCommand.Note.class, GitLabCommand.Sweep.class})
 final class GitLabCommand implements Runnable {
 
+    static final String WAITING_HINT =
+            "Approve with GitLab's Approve button. The gate is checked again by the next scheduled sweep.";
+
     /** Seam for tests: where CI variables and the token come from. */
     static Function<String, String> env = System::getenv;
 
@@ -98,8 +101,7 @@ final class GitLabCommand implements Runnable {
             long iid = Connection.mr(mr);
             GitLabGate gate = new GitLabGate(connection.api());
             ApprovalResult result = gate.evaluate(iid, v, Inputs.catalog(catalog));
-            String report = ApprovalsMarkdown.render(result,
-                    "Approve with GitLab's Approve button. The gate is checked again within minutes.");
+            String report = ApprovalsMarkdown.render(result, WAITING_HINT);
             if (note) {
                 gate.upsertNote(iid, "approvals", report);
             }
@@ -157,13 +159,24 @@ final class GitLabCommand implements Runnable {
                 description = "Path of verdict.json in the check job's artifacts. Default: ${DEFAULT-VALUE}.")
         String verdictArtifact;
 
+        @Option(names = "--no-note", negatable = true, defaultValue = "true", fallbackValue = "true",
+                description = "Update the approvals note of each merge request it evaluates. Default: on.")
+        boolean note;
+
         @Spec
         CommandSpec spec;
 
         @Override
         public Integer call() throws Exception {
-            List<GitLabGate.SweepLine> lines = new GitLabGate(connection.api())
-                    .sweep(checkJob, gateJob, verdictArtifact, Inputs.catalog(catalog));
+            GitLabGate gate = new GitLabGate(connection.api());
+            List<GitLabGate.SweepLine> lines = gate.sweep(checkJob, gateJob, verdictArtifact, Inputs.catalog(catalog));
+            if (note) {
+                for (GitLabGate.SweepLine l : lines) {
+                    if (l.result() != null) {
+                        gate.upsertNote(l.iid(), "approvals", ApprovalsMarkdown.render(l.result(), WAITING_HINT));
+                    }
+                }
+            }
             PrintWriter w = spec.commandLine().getOut();
             lines.forEach(w::println);
             w.printf("%d merge requests waiting on the gate, %d retried%n", lines.size(),

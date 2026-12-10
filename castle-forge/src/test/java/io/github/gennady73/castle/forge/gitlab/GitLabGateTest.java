@@ -79,6 +79,9 @@ class GitLabGateTest {
         routes.put(P + "/merge_requests", "[{\"iid\":7,\"author\":{\"username\":\"wen\"},\"sha\":\"abc\"}]");
         routes.put(P + "/repository/commits/abc", "{\"committed_date\":\"2026-12-09T10:00:00.000+01:00\"}");
         routes.put(P + "/merge_requests/7/notes", "[]");
+        routes.put(P + "/merge_requests/7/versions",
+                "[{\"id\":2,\"head_commit_sha\":\"abc\",\"created_at\":\"2026-12-09T09:00:30.000Z\"},"
+                        + "{\"id\":1,\"head_commit_sha\":\"old\",\"created_at\":\"2026-12-09T08:00:00.000Z\"}]");
     }
 
     @AfterEach
@@ -117,6 +120,35 @@ class GitLabGateTest {
         ApprovalResult r = new GitLabGate(api).evaluate(7, verdict, catalog);
         assertEquals(ApprovalResult.Outcome.WAITING, r.outcome());
         assertTrue(r.messages().stream().anyMatch(m -> m.contains("before the latest commit: olivia")), r.messages().toString());
+        assertTrue(r.messages().stream().anyMatch(m -> m.contains("revoke your approval")), r.messages().toString());
+    }
+
+    @Test
+    void backdatedCommitDoesNotRescueAnOldApproval() throws Exception {
+        // Found on the sandbox: the author pushed a commit dated before olivia's approval.
+        // GitLab recorded the push at 09:50Z, so her 09:45Z approval is stale.
+        routes.put(P + "/repository/commits/abc", "{\"committed_date\":\"2026-12-09T07:00:00.000Z\"}");
+        routes.put(P + "/merge_requests/7/versions",
+                "[{\"id\":3,\"head_commit_sha\":\"abc\",\"created_at\":\"2026-12-09T09:50:00.000Z\"}]");
+        approvedBy("olivia", "2026-12-09T09:45:00Z");
+        ApprovalResult r = new GitLabGate(api).evaluate(7, verdict, catalog);
+        assertEquals(ApprovalResult.Outcome.WAITING, r.outcome(), r.toString());
+    }
+
+    @Test
+    void approvalsWaitUntilGitLabRecordsThePush() throws Exception {
+        routes.put(P + "/repository/commits/abc", "{\"committed_date\":\"2026-12-09T07:00:00.000Z\"}");
+        routes.put(P + "/merge_requests/7/versions",
+                "[{\"id\":1,\"head_commit_sha\":\"old\",\"created_at\":\"2026-12-09T08:00:00.000Z\"}]");
+        approvedBy("olivia", "2026-12-09T09:45:00Z");
+        assertEquals(ApprovalResult.Outcome.WAITING, new GitLabGate(api).evaluate(7, verdict, catalog).outcome());
+    }
+
+    @Test
+    void staleMessageLeavesOutTheAuthor() throws Exception {
+        approvedBy("wen", "2026-12-09T08:58:00Z", "olivia", "2026-12-09T08:59:00Z");
+        ApprovalResult r = new GitLabGate(api).evaluate(7, verdict, catalog);
+        assertTrue(r.messages().stream().anyMatch(m -> m.contains("latest commit: olivia.")), r.messages().toString());
     }
 
     @Test
@@ -148,6 +180,7 @@ class GitLabGateTest {
         List<GitLabGate.SweepLine> lines = new GitLabGate(api).sweep("castle-check", "castle-approvals",
                 "castle/verdict.json", catalog);
         assertEquals("waiting", lines.get(0).action(), lines.toString());
+        assertTrue(lines.get(0).detail().contains("needs team-orders"), lines.toString());
         assertTrue(writes.isEmpty(), writes.toString());
 
         approvedBy("will", "2026-12-09T09:31:00Z", "olivia", "2026-12-09T09:45:00Z");

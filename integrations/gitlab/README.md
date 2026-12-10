@@ -20,19 +20,57 @@ the API and decides with its own rules.
 
 ## Setup
 
-1. Include `castle.gitlab-ci.yml` and set `CASTLE_MODEL`, `CASTLE_PROFILE`, `CASTLE_CATALOG`,
-   and `CASTLE_JAR_URL` (or put `castle.jar` in the image).
-2. Create a project access token with the `api` scope and the Developer role (the sweep retries
-   jobs). Store it as a masked, protected CI/CD variable named `CASTLE_GITLAB_TOKEN`.
-3. In **Settings > Merge requests**, turn on **Pipelines must succeed**.
-4. In **Build > Pipeline schedules**, add a schedule on the default branch with the variable
-   `CASTLE_SWEEP=true`, for example `*/5 * * * *`.
+1. **Get castle.jar from somewhere developers can't change.** Either build an image with
+   `castle.jar` in it and set `CASTLE_IMAGE`, or host the jar and set `CASTLE_JAR_URL`. There is
+   no published Castle release yet; until there is, build it with `mvn -q package`
+   (`castle-cli/target/castle.jar`).
+2. **Keep the pipeline configuration out of the merge request's reach.** A merge request
+   pipeline runs the `.gitlab-ci.yml` from the merge request's own branch, so any Developer
+   could replace `castle-approvals` with `echo` and merge without approvals (found in the
+   sandbox test). Put the configuration in a separate project that Developers can read but not
+   push to, such as `platform/castle-pipelines`, and point the service project at it in
+   **Settings > CI/CD > General pipelines > CI/CD configuration file**, for example
+   `warehouse-service.yml@platform/castle-pipelines`. This setting is in every tier. That file
+   includes `castle.gitlab-ci.yml` and sets the variables below; it may `include` the
+   service's own jobs, but jobs defined in the file itself win over included ones.
+3. **Set the variables** `CASTLE_MODEL`, `CASTLE_PROFILE`, `CASTLE_CATALOG`, and
+   `CASTLE_JAR_URL` or `CASTLE_IMAGE`.
+4. **Create a project access token** with the `api` scope and the Developer role (the sweep
+   retries jobs). Store it as a **masked** CI/CD variable named `CASTLE_GITLAB_TOKEN`. Do not
+   make it protected: GitLab passes protected variables only to pipelines on protected
+   branches, and merge request branches usually aren't, so every Castle job would fail with
+   "No GitLab token". Because the variable is not protected, any job in the pipeline can read
+   it, which is one more reason for step 2.
+5. In **Settings > Merge requests**, turn on **Pipelines must succeed**.
+6. **Let the people who merge actually merge.** If `main` is protected with "Allowed to merge:
+   Maintainers", Developers who wrote the change can't merge it even when Castle passes.
+   Decide who merges; Castle doesn't change that.
+7. In **Build > Pipeline schedules**, add a schedule on the default branch with the variable
+   `CASTLE_SWEEP=true`, for example `*/5 * * * *`. GitLab starts scheduled pipelines on its
+   own timer, so in practice the sweep runs about every 10 minutes on a default install.
+
+## What approvers see
+
+- Castle updates two notes on the merge request: the check report and the approvals state.
+  The sweep also updates the approvals note.
+- After a new push, GitLab Free keeps earlier approvals, but Castle ignores any approval given
+  before the push. GitLab refuses a second Approve from the same person (HTTP 401) until they
+  revoke the first one, so approvers click **Revoke approval**, then **Approve**.
+- The push time comes from the merge request's diff versions, which GitLab sets. The commit's
+  own date isn't trusted, because whoever makes a commit can backdate it (found in the
+  sandbox test).
+- If the check can't run, for example on invalid YAML, the check note shows the error and links to
+  the job log, and the approvals note shows BLOCKED.
 
 ## Limits
 
 - One model per merge request for now.
 - The sweep reads `castle/verdict.json` from the check job's artifacts; keep the artifact for
   as long as merge requests stay open.
-- Run Castle from a trusted image. Never run code from the merge request itself.
+- Run Castle from a trusted image or jar URL. Never run code from the merge request itself.
+- Step 2 narrows, but does not close, what a Developer can do: the service's own included jobs
+  still run in the same pipeline and can read `CASTLE_GITLAB_TOKEN`. That token has the
+  Developer role, the same as the person; it can't approve on anyone's behalf, since Castle
+  only counts catalog team members.
 - Paid editions (Premium, Ultimate) have native approval rules. Supporting them is a later,
   compatibility-only stage; nothing here depends on them.

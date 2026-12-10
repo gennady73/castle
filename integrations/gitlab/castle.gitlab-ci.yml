@@ -33,9 +33,26 @@ castle-check:
     - mkdir -p castle
     # 0 PASS and 3 NEEDS_APPROVAL pass this job; the gate job decides on approvals.
     - rc=0; castle check "$CASTLE_MODEL" --profile "$CASTLE_PROFILE" --catalog "$CASTLE_CATALOG"
-        --out castle/verdict.json --format markdown > castle/report.md || rc=$?
+        --out castle/verdict.json --format markdown > castle/report.md 2> castle/error.txt || rc=$?
+    - cat castle/error.txt >&2
+    # When the model can't be read (invalid YAML, a missing file), castle check prints no
+    # report, only an error on stderr. Say so on the MR instead of posting an empty note.
+    - |
+      if [ "$rc" != 0 ] && [ ! -s castle/report.md ]; then
+        { printf '### Castle check: ERROR\n\nCastle could not check `%s` (exit %s):\n\n```\n' "$CASTLE_MODEL" "$rc"
+          head -c 2000 castle/error.txt
+          printf '\n```\n\nJob log: %s\n' "$CI_JOB_URL"; } > castle/report.md
+      fi
     - cat castle/report.md
     - castle gitlab note --file castle/report.md --name check
+    # The gate job won't run after a failed check, so the approvals note must not keep saying
+    # MERGEABLE from an earlier commit.
+    - |
+      if [ "$rc" != 0 ] && [ "$rc" != 3 ]; then
+        printf '### Castle approvals: BLOCKED\n\nThe check for commit %s did not pass, so approvals do not apply yet.\n' \
+          "$CI_COMMIT_SHORT_SHA" > castle/approvals.md
+        castle gitlab note --file castle/approvals.md --name approvals
+      fi
     - '[ "$rc" = 0 ] || [ "$rc" = 3 ]'
   artifacts:
     when: always

@@ -34,8 +34,15 @@ public final class GitLabGate {
     public record Read(Approvals approvals, List<String> stale) {
     }
 
-    /** One line of a sweep: what happened to a merge request. */
-    public record SweepLine(long iid, String action, String detail) {
+    /**
+     * One line of a sweep: what happened to a merge request. {@code result} is the evaluation,
+     * or null when the merge request was skipped.
+     */
+    public record SweepLine(long iid, String action, String detail, ApprovalResult result) {
+        public SweepLine(long iid, String action, String detail) {
+            this(iid, action, detail, null);
+        }
+
         @Override
         public String toString() {
             return "!" + iid + " " + action + (detail.isEmpty() ? "" : ": " + detail);
@@ -50,16 +57,26 @@ public final class GitLabGate {
 
     /**
      * The merge request's approvals for the given verdict. An approval given before the head
-     * commit was made is stale and ignored, since the model may have changed after it.
+     * commit reached the merge request is stale and ignored, since the model may have changed
+     * after it. The head time is the later of the commit's own date and the time GitLab
+     * recorded the push, because the commit date alone can be backdated.
      */
     public Read read(long iid, Verdict verdict) throws IOException, InterruptedException {
         GitLabApi.MergeRequest mr = api.mergeRequest(iid);
         Instant head = api.commitDate(mr.sha());
+        // Until GitLab records the push, nobody can tell when it happened: treat every approval
+        // as stale. The gate waits and the next sweep looks again.
+        Instant pushed = api.pushedAt(iid, mr.sha()).orElse(Instant.now());
+        if (pushed.isAfter(head)) {
+            head = pushed;
+        }
         List<String> current = new ArrayList<>();
         List<String> stale = new ArrayList<>();
         for (GitLabApi.Approval a : api.approvals(iid)) {
             if (a.approvedAt() != null && a.approvedAt().isBefore(head)) {
-                stale.add(a.username());
+                if (!a.username().equals(mr.author())) {
+                    stale.add(a.username()); // the author's approval never counts anyway
+                }
             } else {
                 current.add(a.username());
             }
@@ -75,7 +92,7 @@ public final class GitLabGate {
         }
         List<String> messages = new ArrayList<>(result.messages());
         messages.add("Ignored approvals given before the latest commit: " + String.join(", ", r.stale())
-                + ". Approve again.");
+                + ". GitLab keeps them, so revoke your approval and approve again.");
         return new ApprovalResult(result.outcome(), result.modelHash(), result.items(), messages);
     }
 
@@ -126,11 +143,23 @@ public final class GitLabGate {
             ApprovalResult result = evaluate(mr.iid(), verdict, catalog);
             if (result.outcome() == ApprovalResult.Outcome.MERGEABLE) {
                 api.retryJob(gate.get().id());
-                out.add(new SweepLine(mr.iid(), "retried", gateJob + " job " + gate.get().id()));
+                out.add(new SweepLine(mr.iid(), "retried", gateJob + " job " + gate.get().id(), result));
             } else {
-                out.add(new SweepLine(mr.iid(), result.outcome().name().toLowerCase(), String.join("; ", result.messages())));
+                out.add(new SweepLine(mr.iid(), result.outcome().name().toLowerCase(), describe(result), result));
             }
         }
         return out;
+    }
+
+    /** What a merge request is waiting for, in one line: missing teams first, then messages. */
+    static String describe(ApprovalResult result) {
+        List<String> parts = new ArrayList<>();
+        for (ApprovalResult.Item i : result.items()) {
+            if (!i.satisfied()) {
+                parts.add("needs " + i.team() + " (" + i.control() + ")");
+            }
+        }
+        parts.addAll(result.messages());
+        return String.join("; ", parts);
     }
 }

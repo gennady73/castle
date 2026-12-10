@@ -166,7 +166,9 @@ class CastleCliTest {
                 p + "/repository/commits/abc", "{\"committed_date\":\"2026-12-09T09:00:00Z\"}",
                 p + "/merge_requests/7/approvals",
                 "{\"approved_by\":[{\"user\":{\"username\":\"olivia\"},\"approved_at\":\"2026-12-09T09:10:00Z\"}]}",
-                p + "/merge_requests/7/notes", "[]");
+                p + "/merge_requests/7/notes", "[]",
+                p + "/merge_requests/7/versions",
+                "[{\"head_commit_sha\":\"abc\",\"created_at\":\"2026-12-09T09:00:05Z\"}]");
         java.util.List<String> writes = new java.util.concurrent.CopyOnWriteArrayList<>();
         com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
                 new java.net.InetSocketAddress("127.0.0.1", 0), 0);
