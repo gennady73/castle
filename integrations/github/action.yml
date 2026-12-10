@@ -21,6 +21,12 @@ inputs:
   java-version:
     description: Java runtime for Castle (21 or later).
     default: "21"
+  asyncapi-validate:
+    description: Validate the model with the official AsyncAPI CLI first ("true" or "false").
+    default: "true"
+  asyncapi-cli-version:
+    description: Version of @asyncapi/cli used for validation.
+    default: "6.3.1"
   comment:
     description: Post and update the report and approvals comments ("true" or "false").
     default: "true"
@@ -42,6 +48,16 @@ runs:
       if: inputs.jar-url != ''
       shell: bash
       run: curl -fsSL -o "${{ inputs.jar-path }}" "${{ inputs.jar-url }}"
+    - name: Validate AsyncAPI
+      if: inputs.asyncapi-validate == 'true'
+      shell: bash
+      env:
+        CASTLE_MODEL: ${{ inputs.model }}
+        CLI: "@asyncapi/cli@${{ inputs.asyncapi-cli-version }}"
+      run: |
+        npx --yes "$CLI" config analytics --disable > /dev/null 2>&1 || true
+        # Don't add --suppressAllWarnings: in CLI 6.3.1 it also hides errors and exits 0.
+        npx --yes "$CLI" validate "$CASTLE_MODEL"
     - name: Check
       id: check
       shell: bash
@@ -55,7 +71,13 @@ runs:
         mkdir -p castle
         rc=0
         java -jar "$CASTLE_JAR" check "$CASTLE_MODEL" --profile "$CASTLE_PROFILE" --catalog "$CASTLE_CATALOG" \
-          --out castle/verdict.json --format markdown > castle/report.md || rc=$?
+          --out castle/verdict.json --format markdown > castle/report.md 2> castle/error.txt || rc=$?
+        cat castle/error.txt >&2
+        if [ "$rc" != 0 ] && [ ! -s castle/report.md ]; then
+          { printf '### Castle check: ERROR\n\nCastle could not check `%s` (exit %s):\n\n```\n' "$CASTLE_MODEL" "$rc"
+            head -c 2000 castle/error.txt
+            printf '\n```\n'; } > castle/report.md
+        fi
         cat castle/report.md >> "$GITHUB_STEP_SUMMARY"
         case $rc in 0) v=PASS;; 3) v=NEEDS_APPROVAL;; 1) v=FAIL;; *) v=ERROR;; esac
         echo "verdict=$v" >> "$GITHUB_OUTPUT"

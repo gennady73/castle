@@ -148,20 +148,19 @@ public final class PolicyEngine {
     private static void capacityLimits(Context ctx, List<Finding> out) {
         Profile.Limits limits = ctx.profile.limits();
         for (CastleModel.Channel ch : ctx.ownedChannels()) {
-            String base = Pointers.child(ch.pointer(), Extensions.OVERRIDES);
-            limit(ctx, out, ch, base, "partitions", limits.maxPartitions(), "partitions");
-            limit(ctx, out, ch, base, "retention.ms", limits.maxRetentionMs(), "retention.ms");
-            limit(ctx, out, ch, base, "replicas", limits.maxReplicas(), "replicas");
+            limit(ctx, out, ch, "partitions", limits.maxPartitions(), "partitions");
+            limit(ctx, out, ch, "retention.ms", limits.maxRetentionMs(), "retention.ms");
+            limit(ctx, out, ch, "replicas", limits.maxReplicas(), "replicas");
         }
     }
 
-    private static void limit(Context ctx, List<Finding> out, CastleModel.Channel ch, String base, String key,
+    private static void limit(Context ctx, List<Finding> out, CastleModel.Channel ch, String key,
             Long max, String label) {
-        Object v = ch.overrides().get(key);
+        Object v = ch.topicSettings().get(key);
         if (max == null || v == null) {
             return;
         }
-        String pointer = Pointers.child(base, key);
+        String pointer = ch.settingPointers().get(key);
         if (!(v instanceof Number n)) {
             out.add(new Finding(label + " on '" + ch.address() + "' must be a number", pointer, ctx.doc.rangeOf(pointer)));
         } else if (n.longValue() > max) {

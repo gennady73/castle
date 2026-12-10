@@ -145,13 +145,13 @@ public final class MermaidRenderer {
         Optional<Catalog.Topic> existing = Optional.ofNullable(ch.address()).flatMap(catalog::topic);
         if (view == View.DECISIONS) {
             List<String> parts = new ArrayList<>();
-            Object p = ch.overrides().get("partitions");
-            Object r = ch.overrides().get("replicas");
+            Object p = ch.topicSettings().get("partitions");
+            Object r = ch.topicSettings().get("replicas");
             if (p != null || r != null) {
                 parts.add((p != null ? "p=" + p : "") + (p != null && r != null ? ", " : "") + (r != null ? "r=" + r : ""));
             }
             List<String> cfg = new ArrayList<>();
-            ch.overrides().forEach((k, v) -> {
+            ch.topicSettings().forEach((k, v) -> {
                 if (!k.equals("partitions") && !k.equals("replicas")) {
                     cfg.add(k + "=" + v);
                 }

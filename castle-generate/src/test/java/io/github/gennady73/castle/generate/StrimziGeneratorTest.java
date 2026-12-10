@@ -92,7 +92,7 @@ class StrimziGeneratorTest {
     void settingsShapeTheOutput() throws Exception {
         String model = Files.readString(EX.resolve("orders-service.asyncapi.yaml"))
                 .replace("orders.order-created.v1", "Orders_Created")
-                .replace("      partitions: 12\n      replicas: 3\n", "")
+                .replace("        partitions: 12\n        replicas: 3\n", "")
                 .replace("principal: orders-service", "principal: orders-service\n      group: orders-workers");
         Map<String, Object> settings = Map.of("cluster", "c1", "apiVersion", "kafka.strimzi.io/v1beta2",
                 "authentication", "scram-sha-512", "defaults", Map.of("partitions", 3, "replicas", 2));

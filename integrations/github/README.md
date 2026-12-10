@@ -33,6 +33,9 @@ jobs:
 Then, in the branch protection rule or ruleset for the default branch, require the status
 check **castle**.
 
+The action first validates the model with the official AsyncAPI CLI (`npx @asyncapi/cli`);
+set `asyncapi-validate: "false"` to skip it.
+
 ## What decides
 
 - The requester never counts, and each team Castle requires must approve (from the verdict).

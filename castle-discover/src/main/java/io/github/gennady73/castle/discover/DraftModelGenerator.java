@@ -119,11 +119,19 @@ public final class DraftModelGenerator {
             if (sends) {
                 y.append("    # TODO x-castle-purpose: what one event on this topic means\n");
                 y.append("    # TODO x-castle-classification: public, internal, sensitive or secret\n");
-                Map<String, Object> overrides = overrides(info);
-                if (!overrides.isEmpty()) {
-                    y.append("    x-castle-overrides:\n");
-                    overrides.forEach((k, v) -> y.append("      ").append(scalar(k)).append(": ")
-                            .append(v instanceof String s ? scalar(s) : v).append('\n'));
+                if (info != null) {
+                    y.append("    bindings:\n");
+                    y.append("      kafka:\n");
+                    y.append("        partitions: ").append(info.partitions()).append('\n');
+                    y.append("        replicas: ").append(info.replicas()).append('\n');
+                    if (!info.nonDefaultConfigs().isEmpty()) {
+                        y.append("        topicConfiguration:\n");
+                        info.nonDefaultConfigs().forEach((k, v) -> {
+                            Object value = number(v);
+                            y.append("          ").append(scalar(k)).append(": ")
+                                    .append(value instanceof String s ? scalar(s) : value).append('\n');
+                        });
+                    }
                 }
             }
             y.append("    messages:\n");
@@ -182,18 +190,6 @@ public final class DraftModelGenerator {
             case "PREFIXED" -> n.startsWith(r);
             default -> false;
         }).toList();
-    }
-
-    /** Partitions and replicas always; topic settings that differ from the broker default. */
-    private static Map<String, Object> overrides(ClusterView.TopicInfo info) {
-        Map<String, Object> out = new LinkedHashMap<>();
-        if (info == null) {
-            return out;
-        }
-        out.put("partitions", info.partitions());
-        out.put("replicas", info.replicas());
-        info.nonDefaultConfigs().forEach((k, v) -> out.put(k, number(v)));
-        return out;
     }
 
     private static Object number(String v) {

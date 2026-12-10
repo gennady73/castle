@@ -85,7 +85,7 @@ public final class StrimziGenerator implements Generator {
             if (!name.equals(ch.address())) {
                 spec.put("topicName", ch.address());
             }
-            Map<String, Object> overrides = new TreeMap<>(ch.overrides());
+            Map<String, Object> overrides = new TreeMap<>(ch.topicSettings());
             Object partitions = Optional.ofNullable(overrides.remove("partitions")).orElse(defaults.get("partitions"));
             Object replicas = Optional.ofNullable(overrides.remove("replicas")).orElse(defaults.get("replicas"));
             if (partitions != null) {

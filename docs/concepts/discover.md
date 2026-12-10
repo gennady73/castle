@@ -15,7 +15,7 @@ any other request.
 | Kafka Admin API: ACLs for the principal | `READ` on a topic | a `receive` operation |
 | | `WRITE` on a topic | a `send` operation |
 | | `ALL` on a topic | both |
-| Kafka Admin API: topics | partitions, replicas, topic settings that differ from the broker default (for example `retention.ms`) | `x-castle-overrides` on topics the service writes |
+| Kafka Admin API: topics | partitions, replicas, topic settings that differ from the broker default (for example `retention.ms`) | `bindings.kafka` on topics the service writes |
 | Schema registry `/subjects` | a `<topic>-value` subject | the message payload, referencing the registry's latest schema |
 | Command line | `--produces`, `--consumes` | operations, for clusters without an authorizer |
 
@@ -67,10 +67,12 @@ channels:
     address: warehouse.stock-reserved.v1
     # TODO x-castle-purpose: what one event on this topic means
     # TODO x-castle-classification: public, internal, sensitive or secret
-    x-castle-overrides:
-      partitions: 6
-      replicas: 3
-      retention.ms: 604800000
+    bindings:
+      kafka:
+        partitions: 6
+        replicas: 3
+        topicConfiguration:
+          retention.ms: 604800000
     messages:
       warehouseStockReservedV1:
         payload:

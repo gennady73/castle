@@ -33,3 +33,7 @@ output target is Git, which ADR 0009 makes the source of truth.
   scoped when phase B starts; it does not change Castle's model.
 - Where generated files go (CI commits them after merge, or the merge request includes them)
   stays open question 5. The generator only writes files.
+
+## Update, 2026-12-10
+
+Phase B (the SpecMesh export) is dropped. See [ADR 0012](0012-provision-from-asyncapi-3.md).

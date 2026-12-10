@@ -25,8 +25,13 @@ Extensions use the `x-castle` prefix. (The design discussion called them
 | `x-castle-environment` | info | Target environment, used by `raise_if` rules |
 | `x-castle-level` | info | Optional requested level. The computed level is never lower than the profile's |
 | `x-castle-rates` | operation | Expected load: messages per second, message size, peak factor, consumer lag target |
-| `x-castle-overrides` | channel | Decisions that differ from defaults: partitions, retention, cleanup policy, quotas |
+| `x-castle-overrides` | channel | Kept for compatibility. Topic settings belong in the standard `bindings.kafka` (below); an override wins for the same key |
 | `x-castle-access` | operation | Which client principal reads or writes, and who approved cross-team access |
+
+Topic settings use AsyncAPI's standard Kafka channel binding, so any AsyncAPI tool understands
+them: `bindings.kafka.partitions`, `.replicas` and `.topicConfiguration` (for example
+`retention.ms`, or `cleanup.policy: [delete, compact]`). Castle's own fields carry only
+governance facts that AsyncAPI has no place for.
 
 The exact schema will be published as a JSON Schema, which also drives code
 completion. See [Editor and preview](editor-and-preview.md).
@@ -66,9 +71,11 @@ channels:
     address: orders.order-created.v1
     x-castle-purpose: One event per accepted customer order
     x-castle-classification: internal
-    x-castle-overrides:
-      partitions: 12
-      retention.ms: 604800000
+    bindings:
+      kafka:
+        partitions: 12
+        topicConfiguration:
+          retention.ms: 604800000
     messages:
       orderCreated:
         payload:
@@ -92,6 +99,7 @@ check that today's resources can be generated from it.
 
 ## Prior art
 
-[SpecMesh](https://specmesh.github.io/specmesh-build) already turns AsyncAPI
-into topics, prefixed ACLs and schemas. Castle should study it closely and
-reuse or interoperate where it can. See [Related work](../related-work.md).
+[SpecMesh](https://specmesh.github.io/specmesh-build) turns AsyncAPI 2.x into
+topics, prefixed ACLs and schemas. Castle studied it and provisions straight from
+AsyncAPI 3 instead; see [ADR 0012](../adr/0012-provision-from-asyncapi-3.md) and
+[Related work](../related-work.md).

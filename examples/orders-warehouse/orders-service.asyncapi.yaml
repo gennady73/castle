@@ -11,10 +11,12 @@ channels:
     address: orders.order-created.v1
     x-castle-purpose: One event per accepted customer order, for fulfilment and billing.
     x-castle-classification: internal
-    x-castle-overrides:
-      partitions: 12
-      replicas: 3
-      retention.ms: 604800000
+    bindings:
+      kafka:
+        partitions: 12
+        replicas: 3
+        topicConfiguration:
+          retention.ms: 604800000
     messages:
       orderCreated:
         payload:

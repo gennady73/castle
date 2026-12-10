@@ -63,9 +63,36 @@
           "description": "Compliance: data classification. Allowed values come from the organization profile.",
           "examples": ["public", "internal", "sensitive", "secret"]
         },
+        "bindings": {
+          "type": "object",
+          "properties": {
+            "kafka": {
+              "type": "object",
+              "description": "Standard AsyncAPI Kafka channel binding. Castle reads partitions, replicas and topicConfiguration; x-castle-overrides wins for the same key.",
+              "properties": {
+                "partitions": { "type": "integer", "minimum": 1 },
+                "replicas": { "type": "integer", "minimum": 1 },
+                "topicConfiguration": {
+                  "type": "object",
+                  "properties": {
+                    "cleanup.policy": {
+                      "type": "array",
+                      "items": { "type": "string", "enum": ["delete", "compact"] }
+                    },
+                    "retention.ms": { "type": "integer", "minimum": -1 },
+                    "retention.bytes": { "type": "integer", "minimum": -1 },
+                    "delete.retention.ms": { "type": "integer", "minimum": 0 },
+                    "max.message.bytes": { "type": "integer", "minimum": 0 }
+                  },
+                  "additionalProperties": { "type": ["string", "number", "boolean", "array"] }
+                }
+              }
+            }
+          }
+        },
         "x-castle-overrides": {
           "type": "object",
-          "description": "Decisions that differ from platform defaults. Only overrides are stored and shown.",
+          "description": "Kept for compatibility: prefer bindings.kafka for partitions, replicas and topic settings. Wins over bindings.kafka for the same key.",
           "properties": {
             "partitions": { "type": "integer", "minimum": 1 },
             "replicas": { "type": "integer", "minimum": 1 },
