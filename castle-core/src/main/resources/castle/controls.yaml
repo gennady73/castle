@@ -34,12 +34,12 @@ controls:
     when: request
     description: The model names an owner team that exists in the catalog.
 
-  - id: naming-prefix
+  - id: topic-naming
     intent: ownership
     level: 1
     by: machine
     when: request
-    description: New topics are named under one of the owner team's prefixes.
+    description: New topics follow the profile's topic naming template (default '{prefix}*', a prefix of the owner team).
 
   - id: principal-declared
     intent: access-control
@@ -53,7 +53,7 @@ controls:
     level: 1
     by: machine
     when: request
-    description: A consumer group is its principal's name or starts with '<principal>.'.
+    description: Consumer groups follow the profile's group naming template (default '{principal}' or '{principal}.*').
 
   - id: request-recorded
     intent: traceability

@@ -136,7 +136,8 @@ controls:
 This list is illustrative; the catalogue Castle ships is
 [controls.yaml](../../castle-core/src/main/resources/castle/controls.yaml). Phase A of the
 controls proposal added `replication-floor`, `principal-declared`, `group-naming` and
-`least-privilege-acls`, and extended `capacity-limits` to `retention.bytes` and
+`least-privilege-acls`, turned the prefix rule into `topic-naming` with
+[naming templates](naming.md), and extended `capacity-limits` to `retention.bytes` and
 `max.message.bytes`. Phase B (throughput budget, schema compatibility) needs live data and
 comes later.
 

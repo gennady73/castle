@@ -32,7 +32,7 @@ People in the example are invented.
 
    ```
    NEEDS_APPROVAL  level 3  (profile default: 1; raised by environment=prod: 3)
-   + model-valid  + capacity-limits  + replication-floor  + owner-exists  + naming-prefix
+   + model-valid  + capacity-limits  + replication-floor  + owner-exists  + topic-naming
    + principal-declared  + group-naming  + request-recorded  + purpose-and-schema  + least-privilege-acls
    o owner-approves-access    access-control         NEEDS_APPROVAL
    Required approvals:
@@ -58,10 +58,10 @@ People in the example are invented.
 | `x-castle-environment: dev` | Level 1, PASS, no approvals: one person goes from model to merge |
 | `x-castle-classification: sensitive` | Level 4; `security-reviewers` added; at least one independent approval required |
 | `partitions: 48` on the new topic | `capacity-limits` FAIL at that line; nothing reaches a human |
-| New topic named outside `warehouse.` | `naming-prefix` FAIL |
+| New topic named outside `warehouse.`, or not `<name>.v<version>` | `topic-naming` FAIL |
 | `replicas: 2`, or `min.insync.replicas` equal to `replicas` | `replication-floor` FAIL |
 | An operation without `x-castle-access.principal` | `principal-declared` FAIL |
-| Consumer group `billing-reader` for principal `warehouse-service` | `group-naming` FAIL: the group must be `warehouse-service` or start with `warehouse-service.` |
+| Consumer group `billing-reader` for principal `warehouse-service` | `group-naming` FAIL: the profile template is `{principal}` or `{principal}.{name}` |
 | Consumer group `warehouse-service.*`, or a `{param}` in a topic address | `least-privilege-acls` FAIL (level 3 and up) |
 | Model changed after approval | Model hash changes; approvals for the old hash are BLOCKED as stale |
 

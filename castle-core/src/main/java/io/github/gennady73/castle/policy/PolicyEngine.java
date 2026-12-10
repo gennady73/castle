@@ -133,7 +133,7 @@ public final class PolicyEngine {
         switch (control.id()) {
             case "capacity-limits" -> capacityLimits(ctx, out);
             case "owner-exists" -> ownerExists(ctx, out);
-            case "naming-prefix" -> namingPrefix(ctx, out);
+            case "topic-naming" -> topicNaming(ctx, out);
             case "request-recorded" -> {
                 return ctx.model.hash();
             }
@@ -216,21 +216,26 @@ public final class PolicyEngine {
     }
 
     /**
-     * A consumer group belongs to its principal: it is the principal's name, or starts with
-     * {@code <principal>.}. The group comes from {@code x-castle-access.group} and defaults to the
-     * principal, as in the generated ACLs.
+     * Consumer groups follow the profile's group naming templates; by default {@code {principal}}
+     * or {@code {principal}.*}, so a group belongs to the principal that uses it. The group comes
+     * from {@code x-castle-access.group} and defaults to the principal, as in the generated ACLs.
      */
     private static void groupNaming(Context ctx, List<Finding> out) {
+        String owner = ctx.model.info().owner();
+        Catalog.Team team = Optional.ofNullable(owner).flatMap(ctx.catalog::team).orElse(null);
+        List<NamingTemplate> templates = ctx.profile.naming().groupFor(owner);
         for (CastleModel.Operation op : ctx.model.operations()) {
             String principal = op.principal();
             if (!op.isReceive() || principal == null || principal.isBlank()) {
                 continue; // principal-declared reports a missing principal
             }
-            String pointer = groupPointer(op);
             String group = groupOf(ctx, op);
-            if (!group.equals(principal) && !group.startsWith(principal + ".")) {
-                out.add(new Finding("Consumer group '" + group + "' of operation '" + op.id() + "' must be '"
-                        + principal + "' or start with '" + principal + ".'", pointer, ctx.doc.rangeOf(pointer)));
+            Map<String, List<String>> values = namingValues(ctx, team, principal);
+            if (templates.stream().noneMatch(t -> t.matches(group, values))) {
+                String pointer = groupPointer(op);
+                out.add(new Finding("Consumer group '" + group + "' of operation '" + op.id()
+                        + "' does not follow the naming rule " + describe(templates, values),
+                        pointer, ctx.doc.rangeOf(pointer)));
             }
         }
     }
@@ -326,22 +331,54 @@ public final class PolicyEngine {
         }
     }
 
-    private static void namingPrefix(Context ctx, List<Finding> out) {
-        Optional<Catalog.Team> team = Optional.ofNullable(ctx.model.info().owner()).flatMap(ctx.catalog::team);
-        if (team.isEmpty() || team.get().prefixes().isEmpty()) {
-            return; // owner-exists reports a missing owner; a team without prefixes has no naming rule
+    /**
+     * New topics follow the profile's topic naming templates; by default {@code {prefix}*}, one of
+     * the owner team's prefixes from the catalog.
+     */
+    private static void topicNaming(Context ctx, List<Finding> out) {
+        String owner = ctx.model.info().owner();
+        Optional<Catalog.Team> team = Optional.ofNullable(owner).flatMap(ctx.catalog::team);
+        if (team.isEmpty()) {
+            return; // owner-exists reports a missing or unknown owner
         }
+        List<NamingTemplate> templates = ctx.profile.naming().topicFor(owner);
+        if (team.get().prefixes().isEmpty() && templates.stream().allMatch(t -> t.uses().contains("prefix"))) {
+            return; // a team without prefixes has no prefix rule
+        }
+        Map<String, List<String>> values = namingValues(ctx, team.get(), null);
         for (CastleModel.Channel ch : ctx.ownedChannels()) {
-            if (ch.address() == null) {
+            if (ch.address() == null || templates.stream().anyMatch(t -> t.matches(ch.address(), values))) {
                 continue;
             }
-            boolean ok = team.get().prefixes().stream().anyMatch(ch.address()::startsWith);
-            if (!ok) {
-                String pointer = Pointers.child(ch.pointer(), "address");
-                out.add(new Finding("Topic '" + ch.address() + "' is outside the owner's prefixes "
-                        + team.get().prefixes(), pointer, ctx.doc.rangeOf(pointer)));
-            }
+            String pointer = Pointers.child(ch.pointer(), "address");
+            out.add(new Finding("Topic '" + ch.address() + "' does not follow the naming rule "
+                    + describe(templates, values), pointer, ctx.doc.rangeOf(pointer)));
         }
+    }
+
+    private static Map<String, List<String>> namingValues(Context ctx, Catalog.Team team, String principal) {
+        Map<String, List<String>> values = new java.util.HashMap<>();
+        values.put("team", ctx.model.info().owner() == null ? List.of() : List.of(ctx.model.info().owner()));
+        values.put("prefix", team == null ? List.of() : team.prefixes());
+        values.put("environment", ctx.model.info().environment() == null ? List.of()
+                : List.of(ctx.model.info().environment()));
+        values.put("principal", principal == null ? List.of() : List.of(principal));
+        return values;
+    }
+
+    /** {@code '{prefix}*' (prefix: warehouse.)}: the templates, and the values they were filled with. */
+    private static String describe(List<NamingTemplate> templates, Map<String, List<String>> values) {
+        Set<String> used = new java.util.TreeSet<>();
+        templates.forEach(t -> used.addAll(t.uses()));
+        StringBuilder sb = new StringBuilder();
+        sb.append(templates.stream().map(t -> "'" + t + "'").collect(java.util.stream.Collectors.joining(" or ")));
+        if (!used.isEmpty()) {
+            sb.append(" (");
+            sb.append(used.stream().map(u -> u + ": " + String.join(" | ", values.getOrDefault(u, List.of())))
+                    .collect(java.util.stream.Collectors.joining(", ")));
+            sb.append(')');
+        }
+        return sb.toString();
     }
 
     private static void purposeAndSchema(Context ctx, List<Finding> out) {
