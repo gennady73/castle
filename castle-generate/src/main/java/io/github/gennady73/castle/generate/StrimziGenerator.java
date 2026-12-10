@@ -143,7 +143,7 @@ public final class StrimziGenerator implements Generator {
         return files;
     }
 
-    private static boolean ownedByAnotherTeam(Catalog catalog, CastleModel.Channel ch, String owner) {
+    static boolean ownedByAnotherTeam(Catalog catalog, CastleModel.Channel ch, String owner) {
         if (catalog == null) {
             return false;
         }

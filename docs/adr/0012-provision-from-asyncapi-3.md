@@ -47,7 +47,7 @@ custom parser needs maintenance.
      half-written models. jasyncapi (still 1.0.0-EAP) can replace its internals later without
      changing anything users see.
 4. **Taken from SpecMesh:** schema registration. Castle will add a generator step that registers
-   each message's schema, applied through GitOps like the rest (next change).
+   each message's schema, applied through GitOps like the rest: `castle generate --target registry`.
 5. **Clusters without Strimzi** get a second target later that uses the Java Kafka Admin API,
    run by a controlled job, only when such a cluster needs it.
 
