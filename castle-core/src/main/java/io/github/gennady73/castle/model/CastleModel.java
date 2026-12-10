@@ -24,12 +24,19 @@ public record CastleModel(
             String pointer) {
     }
 
+    /**
+     * @param topicSettings partitions, replicas and topic configuration (such as
+     *        {@code retention.ms}): the standard {@code bindings.kafka} first, then
+     *        {@code x-castle-overrides}, which wins for the same key
+     * @param settingPointers where each topic setting came from, for findings
+     */
     public record Channel(
             String id,
             String address,
             String purpose,
             String classification,
-            Map<String, Object> overrides,
+            Map<String, Object> topicSettings,
+            Map<String, String> settingPointers,
             List<Message> messages,
             String pointer) {
     }

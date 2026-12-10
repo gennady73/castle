@@ -40,9 +40,37 @@ class ModelTest {
         assertEquals("prod", m.info().environment());
         assertEquals(2, m.channels().size());
         assertEquals("orderCreated", m.operations().get(0).channelId());
-        assertEquals(6L, m.channel("stockReserved").orElseThrow().overrides().get("partitions"));
+        assertEquals(6L, m.channel("stockReserved").orElseThrow().topicSettings().get("partitions"));
         assertEquals("./schemas/order-created-v1.avsc",
                 m.channel("orderCreated").orElseThrow().messages().get(0).schemaRef());
+    }
+
+    @Test
+    void topicSettingsComeFromKafkaBindingsThenOverrides() {
+        AsyncApiReader.Result r = AsyncApiReader.read("""
+                asyncapi: 3.0.0
+                info: { title: x, version: '1' }
+                channels:
+                  t:
+                    address: a.t.v1
+                    bindings:
+                      kafka:
+                        partitions: 3
+                        replicas: 2
+                        topicConfiguration:
+                          cleanup.policy: [delete, compact]
+                          retention.ms: 1000
+                    x-castle-overrides:
+                      retention.ms: 2000
+                """);
+        assertTrue(r.valid(), r.findings().toString());
+        CastleModel.Channel ch = r.model().channel("t").orElseThrow();
+        assertEquals(3L, ch.topicSettings().get("partitions"));
+        assertEquals(2L, ch.topicSettings().get("replicas"));
+        assertEquals("delete,compact", ch.topicSettings().get("cleanup.policy"));
+        assertEquals(2000L, ch.topicSettings().get("retention.ms"), "x-castle-overrides wins");
+        assertEquals("/channels/t/bindings/kafka/partitions", ch.settingPointers().get("partitions"));
+        assertEquals("/channels/t/x-castle-overrides/retention.ms", ch.settingPointers().get("retention.ms"));
     }
 
     @Test

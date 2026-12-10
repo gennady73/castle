@@ -90,7 +90,14 @@ public final class AsyncApiReader {
         if (address == null) {
             problem("Channel '" + id + "' has no address (the topic name)", pointer);
         }
-        Map<String, Object> overrides = new LinkedHashMap<>(map(ch.get(Extensions.OVERRIDES), child(pointer, Extensions.OVERRIDES)));
+        Map<String, Object> settings = new LinkedHashMap<>();
+        Map<String, String> settingPointers = new LinkedHashMap<>();
+        readKafkaBinding(ch, pointer, settings, settingPointers);
+        String overridesPointer = child(pointer, Extensions.OVERRIDES);
+        map(ch.get(Extensions.OVERRIDES), overridesPointer).forEach((k, v) -> {
+            settings.put(k, v);
+            settingPointers.put(k, child(overridesPointer, k));
+        });
         List<CastleModel.Message> messages = new ArrayList<>();
         String messagesPointer = child(pointer, "messages");
         for (Map.Entry<String, Object> m : map(ch.get("messages"), messagesPointer).entrySet()) {
@@ -101,9 +108,33 @@ public final class AsyncApiReader {
                 address,
                 string(ch, Extensions.PURPOSE, pointer),
                 string(ch, Extensions.CLASSIFICATION, pointer),
-                overrides,
+                settings,
+                settingPointers,
                 List.copyOf(messages),
                 pointer);
+    }
+
+    /**
+     * The standard Kafka channel binding: {@code partitions}, {@code replicas} and
+     * {@code topicConfiguration}. A list value such as {@code cleanup.policy: [delete, compact]}
+     * becomes Kafka's comma-separated form.
+     */
+    private void readKafkaBinding(Map<String, Object> ch, String channelPointer, Map<String, Object> settings,
+            Map<String, String> pointers) {
+        String bindingsPointer = child(channelPointer, "bindings");
+        String kafkaPointer = child(bindingsPointer, "kafka");
+        Map<String, Object> kafka = map(map(ch.get("bindings"), bindingsPointer).get("kafka"), kafkaPointer);
+        for (String key : List.of("partitions", "replicas")) {
+            if (kafka.get(key) != null) {
+                settings.put(key, kafka.get(key));
+                pointers.put(key, child(kafkaPointer, key));
+            }
+        }
+        String configPointer = child(kafkaPointer, "topicConfiguration");
+        map(kafka.get("topicConfiguration"), configPointer).forEach((k, v) -> {
+            settings.put(k, v instanceof List<?> l ? String.join(",", l.stream().map(String::valueOf).toList()) : v);
+            pointers.put(k, child(configPointer, k));
+        });
     }
 
     private CastleModel.Message readMessage(String id, Object raw, String pointer, Map<String, Object> root) {

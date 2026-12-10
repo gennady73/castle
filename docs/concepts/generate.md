@@ -10,7 +10,7 @@ It runs the request check first and refuses a model that fails it (exit code 1).
 | Target | Writes | Status |
 |---|---|---|
 | `strimzi` | `KafkaTopic` and `KafkaUser` custom resources | Available |
-| `specmesh` | A SpecMesh app spec, for sites that provision with SpecMesh | Later phase (ADR 0010) |
+| schema registration | One registration per message schema, applied by GitOps | Next (ADR 0012) |
 
 Every target implements the same `Generator` interface: a checked model in, named files out.
 
@@ -19,8 +19,9 @@ Every target implements the same `Generator` interface: a checked model in, name
 | Model | Resource |
 |---|---|
 | A channel the service sends to | `KafkaTopic`, unless the catalog says another team owns the topic |
-| `x-castle-overrides.partitions`, `.replicas` | `spec.partitions`, `spec.replicas` (profile defaults when missing) |
-| Other `x-castle-overrides` keys, such as `retention.ms` | `spec.config` |
+| `bindings.kafka.partitions`, `.replicas` | `spec.partitions`, `spec.replicas` (profile defaults when missing) |
+| `bindings.kafka.topicConfiguration`, such as `retention.ms` | `spec.config` (a `cleanup.policy` list becomes `delete,compact`) |
+| `x-castle-overrides` (compatibility) | the same places; wins over `bindings.kafka` for the same key |
 | `info.x-castle-owner`, `x-castle-classification` | labels `castle.io/owner`, `castle.io/classification`, which `castle catalog build` reads back |
 | A `send` operation | ACL `Write`, `Describe` on the topic |
 | A `receive` operation | ACL `Read`, `Describe` on the topic, and `Read` on the consumer group |

@@ -11,5 +11,6 @@
 | [0007](0007-apache-2-license.md) | Apache License 2.0 | Accepted |
 | [0008](0008-ci-layout.md) | Castle's own CI vs. Castle in users' CI | Accepted |
 | [0009](0009-catalog-source.md) | Catalog generated from Git; live discovery only proposes | Accepted |
-| [0010](0010-generators.md) | Own Strimzi generator first, SpecMesh export later | Accepted |
+| [0010](0010-generators.md) | Own Strimzi generator first, SpecMesh export later | Accepted; SpecMesh export replaced by 0012 |
 | [0011](0011-gitlab-free-approval-gate.md) | GitLab Free approval gate: API, own logic, scheduled sweep | Accepted |
+| [0012](0012-provision-from-asyncapi-3.md) | Provision straight from AsyncAPI 3; no SpecMesh export, no TypeScript rewrite | Accepted |

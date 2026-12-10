@@ -14,6 +14,11 @@ variables:
   CASTLE_PROFILE: platform/profile.yaml
   CASTLE_CATALOG: platform/catalog.json
   CASTLE_MODEL: ""                         # the model this merge request changes
+  # castle-validate: the official AsyncAPI CLI checks that the model is valid AsyncAPI.
+  # Air-gapped: point CASTLE_ASYNCAPI_IMAGE at an image with the CLI and set CASTLE_ASYNCAPI: asyncapi.
+  CASTLE_ASYNCAPI_VALIDATE: "true"
+  CASTLE_ASYNCAPI_IMAGE: node:22
+  CASTLE_ASYNCAPI: npx --yes @asyncapi/cli@6.3.1
 
 .castle:
   image: $CASTLE_IMAGE
@@ -58,6 +63,16 @@ castle-check:
     when: always
     paths: [castle/]
     expire_in: 30 days
+
+castle-validate:
+  stage: test
+  image: $CASTLE_ASYNCAPI_IMAGE
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL && $CASTLE_ASYNCAPI_VALIDATE == "true"
+  script:
+    - $CASTLE_ASYNCAPI config analytics --disable > /dev/null 2>&1 || true
+    # Don't add --suppressAllWarnings: in CLI 6.3.1 it also hides errors and exits 0.
+    - $CASTLE_ASYNCAPI validate "$CASTLE_MODEL"
 
 castle-approvals:
   extends: .castle

@@ -8,7 +8,7 @@ Castle's core, engine and views, and says how Castle relates to each.
 | Role | Tool | What it covers | Relation to Castle |
 |---|---|---|---|
 | Model language | [AsyncAPI](https://www.asyncapi.com/) | Standard contract for channels, messages and Kafka bindings | Castle's model format, extended with `x-castle` |
-| Model to Kafka resources | [SpecMesh](https://specmesh.github.io/specmesh-build) | AsyncAPI to topics, prefixed ACLs and schemas, plus chargeback metrics | Closest existing match. Study first, reuse or interoperate |
+| Model to Kafka resources | [SpecMesh](https://specmesh.github.io/specmesh-build) | AsyncAPI to topics, prefixed ACLs and schemas, plus chargeback metrics | Closest existing match. Studied; Castle provisions from AsyncAPI 3 itself and adopts its schema registration idea (ADR 0012) |
 | Catalog view | [EventCatalog](https://eventcatalog.dev/docs/plugins/asyncapi/intro) | Catalog pages generated from AsyncAPI | Possible consumer of Castle models for discovery (level 2) |
 | Contract evaluation | [Microcks](https://microcks.io/) | Kafka mocks and conformance tests from AsyncAPI | Candidate for the trial run's contract tests |
 | Load evaluation | [xk6-kafka](https://github.com/mostafa/xk6-kafka) | Kafka load tests with thresholds | Candidate load tool for the trial run |
