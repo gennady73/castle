@@ -36,6 +36,10 @@ check **castle**.
 The action first validates the model with the official AsyncAPI CLI (`npx @asyncapi/cli`);
 set `asyncapi-validate: "false"` to skip it.
 
+Set `generated-dir` (for example `gitops/prod`) and `generate-targets` (for example
+`strimzi registry`) to fail the check when the generated files the pull request carries are out
+of date (ADR 0013).
+
 ## What decides
 
 - The requester never counts, and each team Castle requires must approve (from the verdict).
