@@ -85,9 +85,33 @@ public class GitLabApi {
         return out;
     }
 
-    /** When the commit was made. Approvals older than the MR's head commit are stale. */
+    /**
+     * The commit's own date. Whoever makes a commit can set it, so it is never trusted alone:
+     * see {@link #pushedAt}.
+     */
     public Instant commitDate(String sha) throws IOException, InterruptedException {
         return Instant.parse(get(p("/repository/commits/" + sha)).path("committed_date").asText());
+    }
+
+    /**
+     * When GitLab recorded {@code sha} as the merge request's head: the {@code created_at} of the
+     * merge request diff version for that commit, or of the newest version if none matches. Set
+     * by GitLab on push, so a backdated commit cannot move it.
+     */
+    public Optional<Instant> pushedAt(long iid, String sha) throws IOException, InterruptedException {
+        JsonNode versions = get(p("/merge_requests/" + iid + "/versions"));
+        if (!versions.isArray() || versions.isEmpty()) {
+            return Optional.empty();
+        }
+        JsonNode chosen = versions.get(0);
+        for (JsonNode v : versions) {
+            if (sha != null && sha.equals(v.path("head_commit_sha").asText(null))) {
+                chosen = v;
+                break;
+            }
+        }
+        String at = chosen.path("created_at").asText(null);
+        return at == null ? Optional.empty() : Optional.of(Instant.parse(at));
     }
 
     /** The newest pipeline of a merge request, if any. */
