@@ -156,6 +156,30 @@ class CastleCliTest {
     }
 
     @Test
+    void generateCheckComparesWithTheCommittedFiles(@TempDir Path tmp) throws IOException {
+        // The committed golden files are what a merge request would carry.
+        assertEquals(CastleCli.EXIT_PASS, run("generate", ex("warehouse-service.asyncapi.yaml"), "--profile", ex("profile.yaml"),
+                "--catalog", ex("catalog.json"), "--out", ex("generated/strimzi"), "--check"));
+        assertTrue(out.toString().contains("match"), out.toString());
+
+        Path dir = tmp.resolve("gitops");
+        run("generate", ex("warehouse-service.asyncapi.yaml"), "--profile", ex("profile.yaml"),
+                "--catalog", ex("catalog.json"), "--out", dir.toString());
+        Path topic = dir.resolve("topics/warehouse.stock-reserved.v1.yaml");
+        Files.writeString(topic, Files.readString(topic).replace("partitions: 6", "partitions: 7"));
+        Files.delete(dir.resolve("users/warehouse-service.yaml"));
+        out.getBuffer().setLength(0);
+        assertEquals(CastleCli.EXIT_FAIL, run("generate", ex("warehouse-service.asyncapi.yaml"), "--profile", ex("profile.yaml"),
+                "--catalog", ex("catalog.json"), "--out", dir.toString(), "--check"));
+        String o = out.toString();
+        assertTrue(o.contains("differs: ") && o.contains("committed:   partitions: 7"), o);
+        assertTrue(o.contains("missing: ") && o.contains("2 of 2 generated files are out of date"), o);
+
+        assertEquals(CastleCli.EXIT_USAGE, run("generate", ex("warehouse-service.asyncapi.yaml"),
+                "--profile", ex("profile.yaml"), "--catalog", ex("catalog.json"), "--check"));
+    }
+
+    @Test
     void gitlabGateReadsApprovalsAndPostsANote(@TempDir Path tmp) throws Exception {
         Path verdict = tmp.resolve("verdict.json");
         run("check", ex("warehouse-service.asyncapi.yaml"), "--profile", ex("profile.yaml"),

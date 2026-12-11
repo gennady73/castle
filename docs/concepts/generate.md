@@ -100,5 +100,15 @@ profile:
 The output for the example models is committed under
 [examples/orders-warehouse/generated/registry](../../examples/orders-warehouse/generated/registry).
 
-Where the files go, committed by CI after the merge or included in the merge request, is still
-[open question 5](../open-questions.md).
+## Where the files go
+
+The merge request carries them ([ADR 0013](../adr/0013-generated-resources-in-the-merge-request.md)).
+Generate each target into the GitOps directory and commit the files with the model change:
+
+```
+castle generate warehouse-service.asyncapi.yaml --profile profile.yaml --catalog catalog.json \
+    --target strimzi --out gitops/prod/strimzi
+```
+
+CI runs the same command with `--check`, which writes nothing and exits 1 when a committed file is
+missing or different, showing the first changed line and the command that fixes it.

@@ -27,6 +27,12 @@ inputs:
   asyncapi-cli-version:
     description: Version of @asyncapi/cli used for validation.
     default: "6.3.1"
+  generated-dir:
+    description: Directory with the generated resources the pull request carries (ADR 0013); each target under <dir>/<target>. Empty skips the check.
+    default: ""
+  generate-targets:
+    description: Space-separated generator targets to compare.
+    default: strimzi
   comment:
     description: Post and update the report and approvals comments ("true" or "false").
     default: "true"
@@ -86,6 +92,23 @@ runs:
         fi
         # 0 PASS and 3 NEEDS_APPROVAL continue to the gate; FAIL and bad input stop here.
         [ "$rc" = 0 ] || [ "$rc" = 3 ]
+    - name: Generated resources up to date
+      if: inputs.generated-dir != ''
+      shell: bash
+      env:
+        CASTLE_JAR: ${{ inputs.jar-path }}
+        CASTLE_MODEL: ${{ inputs.model }}
+        CASTLE_PROFILE: ${{ inputs.profile }}
+        CASTLE_CATALOG: ${{ inputs.catalog }}
+        DIR: ${{ inputs.generated-dir }}
+        TARGETS: ${{ inputs.generate-targets }}
+      run: |
+        rc=0
+        for t in $TARGETS; do
+          java -jar "$CASTLE_JAR" generate "$CASTLE_MODEL" --profile "$CASTLE_PROFILE" --catalog "$CASTLE_CATALOG" \
+            --target "$t" --out "$DIR/$t" --check || rc=1
+        done
+        exit $rc
     - name: Approval gate
       shell: bash
       env:

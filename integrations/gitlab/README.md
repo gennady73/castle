@@ -53,6 +53,12 @@ the API and decides with its own rules.
    `CASTLE_SWEEP=true`, for example `*/5 * * * *`. GitLab starts scheduled pipelines on its
    own timer, so in practice the sweep runs about every 10 minutes on a default install.
 
+## Generated resources
+
+Set `CASTLE_GENERATED_DIR` (for example `gitops/prod`) and `CASTLE_GENERATE_TARGETS` (for
+example `strimzi registry`) and the `castle-generated` job fails when the files the merge
+request carries under `<dir>/<target>` differ from what `castle generate` produces (ADR 0013).
+
 ## What approvers see
 
 - Castle updates two notes on the merge request: the check report and the approvals state.

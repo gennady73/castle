@@ -16,7 +16,8 @@ Updated 2026-12-10. Decisions already taken are in [adr/](adr/).
    [naming](concepts/naming.md)),
    `least-privilege-acls`, and byte limits in `capacity-limits`. Phase B (throughput budget,
    schema compatibility) needs live cluster or registry data.
-5. **Where generated output goes.** CI commits CRs after merge, or the MR includes them.
+5. **Where generated output goes.** Decided in ADR 0013: the merge request carries it, and CI
+   checks it is current with `castle generate --check`.
 6. **GitLab Free approval gate.** Decided in ADR 0011: the gate job reads approvals through the
    API, and a scheduled sweep retries it once they are enough.
 7. **Test bed.** kaas-demo is read-only; a fork or sandbox repository is needed on GitHub
@@ -32,7 +33,7 @@ Updated 2026-12-10. Decisions already taken are in [adr/](adr/).
 - Definition of done: the phase 1 scenario runs end to end on GitHub and GitLab Free.
 
 Decided since the first version of this list: the license is Apache 2.0 (ADR 0007); the
-catalog source and team identity (ADR 0009); generators (ADR 0010); GitLab Free approval gate (ADR 0011); SpecMesh and the AsyncAPI version (ADR 0012).
+catalog source and team identity (ADR 0009); generators (ADR 0010); GitLab Free approval gate (ADR 0011); SpecMesh and the AsyncAPI version (ADR 0012); generated output in the merge request (ADR 0013).
 
 ## Can wait
 

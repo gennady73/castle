@@ -16,6 +16,10 @@ variables:
   CASTLE_MODEL: ""                         # the model this merge request changes
   # castle-validate: the official AsyncAPI CLI checks that the model is valid AsyncAPI.
   # Air-gapped: point CASTLE_ASYNCAPI_IMAGE at an image with the CLI and set CASTLE_ASYNCAPI: asyncapi.
+  # castle-generated: the merge request carries the generated resources (ADR 0013); this job
+  # fails when they differ from what castle generate produces. Empty means skip.
+  CASTLE_GENERATED_DIR: ""                 # for example gitops/prod; each target writes to <dir>/<target>
+  CASTLE_GENERATE_TARGETS: strimzi
   CASTLE_ASYNCAPI_VALIDATE: "true"
   CASTLE_ASYNCAPI_IMAGE: node:22
   CASTLE_ASYNCAPI: npx --yes @asyncapi/cli@6.3.1
@@ -73,6 +77,20 @@ castle-validate:
     - $CASTLE_ASYNCAPI config analytics --disable > /dev/null 2>&1 || true
     # Don't add --suppressAllWarnings: in CLI 6.3.1 it also hides errors and exits 0.
     - $CASTLE_ASYNCAPI validate "$CASTLE_MODEL"
+
+castle-generated:
+  extends: .castle
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL && $CASTLE_GENERATED_DIR
+  script:
+    - |
+      rc=0
+      for t in $CASTLE_GENERATE_TARGETS; do
+        castle generate "$CASTLE_MODEL" --profile "$CASTLE_PROFILE" --catalog "$CASTLE_CATALOG" \
+          --target "$t" --out "$CASTLE_GENERATED_DIR/$t" --check || rc=1
+      done
+      exit $rc
 
 castle-approvals:
   extends: .castle
