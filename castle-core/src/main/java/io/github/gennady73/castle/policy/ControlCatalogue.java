@@ -38,7 +38,8 @@ public record ControlCatalogue(List<Control> controls) {
                             c.get("level") instanceof Number n ? n.intValue() : 0,
                             String.valueOf(c.get("by")),
                             String.valueOf(c.get("when")),
-                            c.get("description") == null ? "" : String.valueOf(c.get("description"))));
+                            c.get("description") == null ? "" : String.valueOf(c.get("description")),
+                            Boolean.TRUE.equals(c.get("early"))));
                 }
             }
         }
@@ -52,5 +53,10 @@ public record ControlCatalogue(List<Control> controls) {
     /** Controls that apply at the given level, in catalogue order. */
     public List<Control> upTo(int level) {
         return controls.stream().filter(c -> c.level() <= level).toList();
+    }
+
+    /** Controls that run at the given level: those up to it, and early ones above it. */
+    public List<Control> runningAt(int level) {
+        return controls.stream().filter(c -> c.level() <= level || c.early()).toList();
     }
 }

@@ -39,6 +39,10 @@ set in the registry. It only reads: `POST /compatibility/subjects/<topic>-value/
 stores nothing. Credentials come from `CASTLE_REGISTRY_USER` and `CASTLE_REGISTRY_PASSWORD`
 (masked CI variables). `--registry-url` overrides the profile, and `--offline` skips the call.
 
+The control belongs to level 2, but it also runs below it whenever CI reaches a registry,
+because an incompatible schema would make the registration Job fail after the merge at any level.
+Below level 2 an incompatible schema fails the check; an unreachable registry is only a notice.
+
 Apicurio answers a subject it doesn't have with "compatible" where Confluent answers 404, so
 Castle then looks up the subject's versions to report it as new. Tested against Apicurio Registry
 3.4 on OpenShift: a new subject, a compatible change, an incompatible one (with Apicurio's reason

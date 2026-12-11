@@ -82,6 +82,9 @@ controls:
     by: machine
     when: request
     description: Each new value schema is compatible with the subject's latest version, under the rule set in the schema registry.
+    # Also runs below level 2 when CI reaches a registry: an incompatible schema fails the
+    # registration after the merge at any level, so the merge request is the place to see it.
+    early: true
 
   - id: owner-approves-access
     intent: access-control

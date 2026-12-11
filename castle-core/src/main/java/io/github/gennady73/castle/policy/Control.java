@@ -1,7 +1,13 @@
 package io.github.gennady73.castle.policy;
 
-/** One row of the control catalogue. */
-public record Control(String id, String intent, int level, String by, String when, String description) {
+/**
+ * One row of the control catalogue.
+ *
+ * @param early the control also runs below its level, wherever its inputs are available, because
+ *        what it finds would fail the deployment at any level (for example an incompatible schema)
+ */
+public record Control(String id, String intent, int level, String by, String when, String description,
+        boolean early) {
 
     public boolean isMachine() {
         return "machine".equals(by);
