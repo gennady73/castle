@@ -3,7 +3,11 @@ package io.github.gennady73.castle.cli;
 import io.github.gennady73.castle.Castle;
 import io.github.gennady73.castle.model.Finding;
 import io.github.gennady73.castle.model.ModelParseException;
+import io.github.gennady73.castle.policy.CheckSources;
+import io.github.gennady73.castle.policy.Profile;
 import io.github.gennady73.castle.policy.Verdict;
+import io.github.gennady73.castle.schema.HttpSchemaRegistry;
+import io.github.gennady73.castle.schema.SchemaRegistry;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.concurrent.Callable;
@@ -34,6 +38,14 @@ final class CheckCommand implements Callable<Integer> {
     @Option(names = "--out", description = "Also write the verdict JSON to this file.")
     Path out;
 
+    @Option(names = "--registry-url", description = {
+            "Schema registry (Confluent-compatible API root) for schema-compatible. Default: the profile's registry.url.",
+            "Credentials, if any, come from CASTLE_REGISTRY_USER and CASTLE_REGISTRY_PASSWORD."})
+    String registryUrl;
+
+    @Option(names = "--offline", description = "Don't call the schema registry; schema-compatible is not checked.")
+    boolean offline;
+
     @Spec
     CommandSpec spec;
 
@@ -42,8 +54,13 @@ final class CheckCommand implements Callable<Integer> {
         PrintWriter w = spec.commandLine().getOut();
         Verdict verdict;
         try {
-            verdict = new Castle().check(model.toString(), Inputs.read(model), Inputs.profile(profile),
-                    Inputs.catalog(catalog));
+            Profile p = Inputs.profile(profile);
+            String url = registryUrl != null ? registryUrl : p.registryUrl();
+            SchemaRegistry registry = offline || url == null ? null
+                    : new HttpSchemaRegistry(url, System.getenv("CASTLE_REGISTRY_USER"), System.getenv("CASTLE_REGISTRY_PASSWORD"));
+            Path dir = model.toAbsolutePath().getParent();
+            verdict = new Castle().check(model.toString(), Inputs.read(model), p, Inputs.catalog(catalog),
+                    new CheckSources(dir, registry));
         } catch (ModelParseException e) {
             spec.commandLine().getErr().printf("%s:%d:%d: not valid YAML: %s%n", model, e.range().startLine(),
                     e.range().startColumn(), e.getMessage());

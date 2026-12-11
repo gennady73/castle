@@ -8,6 +8,8 @@ import io.github.gennady73.castle.model.Extensions;
 import io.github.gennady73.castle.model.Finding;
 import io.github.gennady73.castle.model.ModelDocument;
 import io.github.gennady73.castle.model.Pointers;
+import io.github.gennady73.castle.schema.SchemaRegistry;
+import io.github.gennady73.castle.schema.Subjects;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -40,11 +42,17 @@ public final class PolicyEngine {
     }
 
     public Verdict check(String modelName, ModelDocument doc, Profile profile, Catalog catalog) {
+        return check(modelName, doc, profile, catalog, CheckSources.NONE);
+    }
+
+    public Verdict check(String modelName, ModelDocument doc, Profile profile, Catalog catalog, CheckSources sources) {
         AsyncApiReader.Result read = AsyncApiReader.read(doc);
         Context ctx = new Context(doc, read.model(), profile, catalog);
+        ctx.sources = sources == null ? CheckSources.NONE : sources;
 
         List<String> reasons = new ArrayList<>();
         int level = computeLevel(ctx, reasons);
+        ctx.level = level;
 
         List<Verdict.ControlResult> results = new ArrayList<>();
         List<Verdict.RequiredApproval> approvals = new ArrayList<>();
@@ -64,7 +72,12 @@ public final class PolicyEngine {
             if (control.isMachine()) {
                 List<Finding> findings = new ArrayList<>();
                 String evidence = runMachine(control, ctx, findings);
-                results.add(result(control, findings, evidence));
+                if (SKIPPED.equals(evidence) && findings.isEmpty()) {
+                    results.add(new Verdict.ControlResult(control.id(), control.intent(), control.level(), control.by(),
+                            Verdict.Status.NOT_APPLICABLE, List.of(), null));
+                } else {
+                    results.add(result(control, findings, SKIPPED.equals(evidence) ? null : evidence));
+                }
             } else if (control.isHuman()) {
                 List<Verdict.RequiredApproval> needed = humanRequirements(control, ctx);
                 approvals.addAll(needed);
@@ -78,14 +91,31 @@ public final class PolicyEngine {
         Verdict.Outcome outcome = failed ? Verdict.Outcome.FAIL
                 : approvals.isEmpty() ? Verdict.Outcome.PASS : Verdict.Outcome.NEEDS_APPROVAL;
         return new Verdict(Castle.VERSION, modelName, read.model().hash(), catalog.contentHash(), outcome, level,
-                List.copyOf(reasons), List.copyOf(results), List.copyOf(approvals), notices(catalog));
+                List.copyOf(reasons), List.copyOf(results), List.copyOf(approvals), notices(catalog, ctx.notices));
     }
 
-    private static List<String> notices(Catalog catalog) {
-        return catalog.breakGlass().stream()
+    private static List<String> notices(Catalog catalog, List<String> fromChecks) {
+        List<String> out = new ArrayList<>(catalog.breakGlass().stream()
                 .map(b -> "Catalog break-glass override '" + b.id() + "' is active until " + b.expires()
                         + " (approved by " + b.approvedBy() + "): " + b.reason())
-                .toList();
+                .toList());
+        out.addAll(fromChecks);
+        return List.copyOf(out);
+    }
+
+    /** Evidence value of a machine check that had nothing to check: the control is NOT_APPLICABLE. */
+    private static final String SKIPPED = "\u0000not-applicable";
+
+    /** From this level a check that lacks its data fails; below it, the gap is a notice. */
+    static final int STRICT_FROM_LEVEL = 3;
+
+    /** Data a check needs is missing: a finding from {@link #STRICT_FROM_LEVEL}, a notice below it. */
+    private static void missing(Context ctx, List<Finding> out, String control, String message, String pointer) {
+        if (ctx.level >= STRICT_FROM_LEVEL) {
+            out.add(new Finding(message, pointer, ctx.doc.rangeOf(pointer)));
+        } else {
+            ctx.notices.add(control + " not checked: " + message);
+        }
     }
 
     private static Verdict.ControlResult result(Control control, List<Finding> findings, String evidence) {
@@ -140,6 +170,12 @@ public final class PolicyEngine {
             case "purpose-and-schema" -> purposeAndSchema(ctx, out);
             case "classification-declared" -> classificationDeclared(ctx, out);
             case "replication-floor" -> replicationFloor(ctx, out);
+            case "throughput-budget" -> {
+                return throughputBudget(ctx, out);
+            }
+            case "schema-compatible" -> {
+                return schemaCompatible(ctx, out);
+            }
             case "principal-declared" -> principalDeclared(ctx, out);
             case "group-naming" -> groupNaming(ctx, out);
             case "least-privilege-acls" -> leastPrivilegeAcls(ctx, out);
@@ -189,6 +225,115 @@ public final class PolicyEngine {
                         + r + "), or writes stop whenever one broker is down", at, ctx.doc.rangeOf(at)));
             }
         }
+    }
+
+    /**
+     * The model's peak write rate on each topic stays within the profile's per-topic budget. Each
+     * {@code send} operation adds messagesPerSecond x avgMessageBytes x peakFactor (default 1)
+     * from {@code x-castle-rates}. Without a budget in the profile there is nothing to check.
+     *
+     * @return evidence: the peak bytes per second per topic
+     */
+    private static String throughputBudget(Context ctx, List<Finding> out) {
+        Long budget = ctx.profile.limits().maxBytesPerSecond();
+        if (budget == null) {
+            return null;
+        }
+        Map<String, Double> peak = new java.util.LinkedHashMap<>();
+        Map<String, String> firstPointer = new java.util.LinkedHashMap<>();
+        for (CastleModel.Operation op : ctx.model.operations()) {
+            if (!op.isSend() || op.channelId() == null) {
+                continue;
+            }
+            Optional<CastleModel.Channel> ch = ctx.model.channel(op.channelId());
+            if (ch.isEmpty() || ch.get().address() == null) {
+                continue;
+            }
+            String ratesPointer = Pointers.child(op.pointer(), Extensions.RATES);
+            Double rate = asDouble(op.rates().get("messagesPerSecond"));
+            Double size = asDouble(op.rates().get("avgMessageBytes"));
+            Double factor = op.rates().get("peakFactor") == null ? Double.valueOf(1) : asDouble(op.rates().get("peakFactor"));
+            if (rate == null || size == null || factor == null) {
+                String what = rate == null ? "messagesPerSecond" : size == null ? "avgMessageBytes" : "peakFactor";
+                missing(ctx, out, "throughput-budget", "Operation '" + op.id() + "' has no numeric x-castle-rates."
+                        + what + ", so its load on '" + ch.get().address() + "' is unknown",
+                        op.rates().isEmpty() ? op.pointer() : ratesPointer);
+                continue;
+            }
+            peak.merge(ch.get().address(), rate * size * factor, Double::sum);
+            firstPointer.putIfAbsent(ch.get().address(), ratesPointer);
+        }
+        peak.forEach((topic, bytes) -> {
+            if (bytes > budget) {
+                String at = firstPointer.get(topic);
+                out.add(new Finding(String.format(java.util.Locale.ROOT,
+                        "Peak write load on '%s' is %s/s, over the budget of %s/s (messagesPerSecond x avgMessageBytes x peakFactor)",
+                        topic, bytesText(bytes), bytesText(budget)), at, ctx.doc.rangeOf(at)));
+            }
+        });
+        if (peak.isEmpty()) {
+            return null;
+        }
+        StringBuilder evidence = new StringBuilder();
+        peak.forEach((topic, bytes) -> evidence.append(evidence.isEmpty() ? "" : ", ").append(topic).append(": ")
+                .append(Math.round(bytes)).append(" B/s"));
+        return evidence.append(" (budget ").append(budget).append(" B/s per topic)").toString();
+    }
+
+    /**
+     * Each value schema the model would register is compatible with the subject's latest version,
+     * under the compatibility rule set in the registry. Asks the registry read-only, through
+     * {@link CheckSources#registry()}; without one the control is not applicable.
+     *
+     * @return evidence: the registry and the answer per subject
+     */
+    private static String schemaCompatible(Context ctx, List<Finding> out) {
+        boolean writes = ctx.model.operations().stream().anyMatch(CastleModel.Operation::isSend);
+        SchemaRegistry registry = ctx.sources.registry();
+        if (registry == null) {
+            if (writes && ctx.profile.registryUrl() != null) {
+                ctx.notices.add("schema-compatible not checked: the profile names a registry, but this check ran "
+                        + "without it (offline)");
+            }
+            return SKIPPED;
+        }
+        Subjects.Result found = Subjects.of(ctx.model, ctx.doc, ctx.catalog, ctx.sources.modelDir());
+        for (Subjects.Problem p : found.problems()) {
+            out.add(new Finding(p.message(), p.pointer(), ctx.doc.rangeOf(p.pointer())));
+        }
+        if (found.subjects().isEmpty()) {
+            return SKIPPED;
+        }
+        StringBuilder evidence = new StringBuilder(registry.describe()).append(": ");
+        for (Subjects.Subject subject : found.subjects()) {
+            SchemaRegistry.Answer a = registry.test(subject);
+            evidence.append(subject.name()).append(' ').append(a.result().name().toLowerCase(java.util.Locale.ROOT)
+                    .replace('_', ' ')).append("; ");
+            switch (a.result()) {
+                case COMPATIBLE, NEW_SUBJECT -> { }
+                case INCOMPATIBLE -> out.add(new Finding("Schema for subject '" + subject.name()
+                        + "' is not compatible with its latest version in the registry: " + String.join("; ", a.messages()),
+                        subject.pointer(), ctx.doc.rangeOf(subject.pointer())));
+                case UNAVAILABLE -> missing(ctx, out, "schema-compatible", "the registry gave no answer for subject '"
+                        + subject.name() + "' (" + String.join("; ", a.messages()) + ")", subject.pointer());
+            }
+        }
+        return evidence.substring(0, evidence.length() - 2);
+    }
+
+    private static Double asDouble(Object v) {
+        return v instanceof Number n ? n.doubleValue() : null;
+    }
+
+    private static String bytesText(double bytes) {
+        String[] units = {"B", "KiB", "MiB", "GiB"};
+        int u = 0;
+        while (bytes >= 1024 && u < units.length - 1) {
+            bytes /= 1024;
+            u++;
+        }
+        return (bytes == Math.rint(bytes) ? String.valueOf((long) bytes)
+                : String.format(java.util.Locale.ROOT, "%.1f", bytes)) + " " + units[u];
     }
 
     private static Long asLong(Object v) {
@@ -466,6 +611,12 @@ public final class PolicyEngine {
         final CastleModel model;
         final Profile profile;
         final Catalog catalog;
+        /** Registry and model directory the caller allows; never null. */
+        CheckSources sources = CheckSources.NONE;
+        /** The request's level, set once it is computed. */
+        int level;
+        /** Notices a check adds when data it needs is missing below the strict level. */
+        final List<String> notices = new ArrayList<>();
 
         Context(ModelDocument doc, CastleModel model, Profile profile, Catalog catalog) {
             this.doc = doc;

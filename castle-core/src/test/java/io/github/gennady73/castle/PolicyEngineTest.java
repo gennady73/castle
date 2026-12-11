@@ -266,11 +266,13 @@ class PolicyEngineTest {
         String model = Fixtures.warehouse().replace("""
                     x-castle-rates:
                       messagesPerSecond: 150
+                      avgMessageBytes: 256
                     x-castle-access:
                       principal: warehouse-service
                 """, """
                     x-castle-rates:
                       messagesPerSecond: 150
+                      avgMessageBytes: 256
                 """);
         Verdict.ControlResult p = control(check(model), "principal-declared").orElseThrow();
         assertEquals(Verdict.Status.FAIL, p.status());
@@ -363,5 +365,121 @@ class PolicyEngineTest {
         IllegalArgumentException e = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> Profile.fromYaml(Fixtures.read("profile.yaml") + "  naming:\n    group: \"{principle}\"\n"));
         assertTrue(e.getMessage().contains("Unknown placeholder {principle}"), e.getMessage());
+    }
+
+    // ------------------------------------------------------------------ controls phase B
+
+    @Test
+    void peakWriteLoadWithinTheBudgetPasses() {
+        Verdict v = check(Fixtures.orders());
+        Verdict.ControlResult t = control(v, "throughput-budget").orElseThrow();
+        assertEquals(Verdict.Status.PASS, t.status(), t.findings().toString());
+        // 200 msg/s x 1024 B x 3
+        assertTrue(t.evidence().contains("orders.order-created.v1: 614400 B/s"), t.evidence());
+    }
+
+    @Test
+    void peakWriteLoadOverTheBudgetFailsAtTheRates() {
+        String model = Fixtures.orders().replace("messagesPerSecond: 200", "messagesPerSecond: 2000");
+        Verdict.ControlResult t = control(check(model), "throughput-budget").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, t.status());
+        assertTrue(t.findings().get(0).message().contains("5.9 MiB/s, over the budget of 5 MiB/s"),
+                t.findings().toString());
+        int line = t.findings().get(0).range().startLine();
+        assertTrue(model.lines().toList().get(line - 1).contains("x-castle-rates"));
+    }
+
+    @Test
+    void missingRatesFailFromLevelThreeAndAreANoticeBelow() {
+        String model = Fixtures.warehouse().replace("      avgMessageBytes: 256\n", "");
+        Verdict prod = check(model);
+        assertEquals(Verdict.Status.FAIL, control(prod, "throughput-budget").orElseThrow().status());
+
+        Verdict dev = check(model.replace("x-castle-environment: prod", "x-castle-environment: dev"));
+        assertEquals(1, dev.level());
+        assertEquals(Verdict.Status.PASS, control(dev, "throughput-budget").orElseThrow().status());
+        assertTrue(dev.notices().stream().anyMatch(n -> n.startsWith("throughput-budget not checked")
+                && n.contains("avgMessageBytes")), dev.notices().toString());
+    }
+
+    /** A registry that gives one answer and records the subjects it was asked about. */
+    private static final class FakeRegistry implements io.github.gennady73.castle.schema.SchemaRegistry {
+        final Answer answer;
+        final java.util.List<String> asked = new java.util.ArrayList<>();
+
+        FakeRegistry(Answer answer) {
+            this.answer = answer;
+        }
+
+        @Override
+        public String describe() {
+            return "fake";
+        }
+
+        @Override
+        public Answer test(io.github.gennady73.castle.schema.Subjects.Subject subject) {
+            asked.add(subject.name() + " " + subject.schemaType());
+            return answer;
+        }
+    }
+
+    private Verdict checkWithRegistry(String model, io.github.gennady73.castle.schema.SchemaRegistry registry) {
+        return castle.check("model.yaml", model, profile, catalog,
+                new io.github.gennady73.castle.policy.CheckSources(Fixtures.EXAMPLE, registry));
+    }
+
+    @Test
+    void compatibleSchemaPassesAndOnlyOwnWrittenTopicsAreAsked() {
+        FakeRegistry r = new FakeRegistry(io.github.gennady73.castle.schema.SchemaRegistry.Answer.of(
+                io.github.gennady73.castle.schema.SchemaRegistry.Result.COMPATIBLE));
+        Verdict v = checkWithRegistry(Fixtures.orders(), r);
+        Verdict.ControlResult c = control(v, "schema-compatible").orElseThrow();
+        assertEquals(Verdict.Status.PASS, c.status(), c.findings().toString());
+        assertEquals(List.of("orders.order-created.v1-value AVRO"), r.asked);
+        assertEquals("fake: orders.order-created.v1-value compatible", c.evidence());
+        // Warehouse reads orders' topic and writes its own: only its own subject is asked about.
+        FakeRegistry w = new FakeRegistry(io.github.gennady73.castle.schema.SchemaRegistry.Answer.of(
+                io.github.gennady73.castle.schema.SchemaRegistry.Result.NEW_SUBJECT));
+        assertEquals(Verdict.Status.PASS, control(checkWithRegistry(Fixtures.warehouse(), w), "schema-compatible")
+                .orElseThrow().status());
+        assertEquals(List.of("warehouse.stock-reserved.v1-value JSON"), w.asked);
+    }
+
+    @Test
+    void incompatibleSchemaFailsAtTheMessageWithTheRegistrysReason() {
+        FakeRegistry r = new FakeRegistry(io.github.gennady73.castle.schema.SchemaRegistry.Answer.of(
+                io.github.gennady73.castle.schema.SchemaRegistry.Result.INCOMPATIBLE, "currency has no default"));
+        Verdict v = checkWithRegistry(Fixtures.orders(), r);
+        Verdict.ControlResult c = control(v, "schema-compatible").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, c.status());
+        assertTrue(c.findings().get(0).message().endsWith("currency has no default"), c.findings().toString());
+        assertEquals(Verdict.Outcome.FAIL, v.verdict());
+    }
+
+    @Test
+    void unreachableRegistryFailsFromLevelThreeAndIsANoticeBelow() {
+        FakeRegistry r = new FakeRegistry(io.github.gennady73.castle.schema.SchemaRegistry.Answer.of(
+                io.github.gennady73.castle.schema.SchemaRegistry.Result.UNAVAILABLE, "HTTP 503"));
+        assertEquals(Verdict.Status.FAIL, control(checkWithRegistry(Fixtures.orders(), r), "schema-compatible")
+                .orElseThrow().status());
+        String test = Fixtures.orders().replace("x-castle-environment: prod", "x-castle-environment: test")
+                .replace("x-castle-level", "x-castle-level-unused");
+        Verdict v = castle.check("model.yaml", test, Profile.fromYaml(Fixtures.read("profile.yaml")
+                .replace("default: 1", "default: 2")), catalog,
+                new io.github.gennady73.castle.policy.CheckSources(Fixtures.EXAMPLE, r));
+        assertEquals(2, v.level());
+        assertEquals(Verdict.Status.PASS, control(v, "schema-compatible").orElseThrow().status());
+        assertTrue(v.notices().stream().anyMatch(n -> n.startsWith("schema-compatible not checked") && n.contains("HTTP 503")),
+                v.notices().toString());
+    }
+
+    @Test
+    void withoutARegistryTheControlIsNotApplicable() {
+        Verdict v = check(Fixtures.orders());
+        assertEquals(Verdict.Status.NOT_APPLICABLE, control(v, "schema-compatible").orElseThrow().status());
+        assertTrue(v.notices().isEmpty(), "the example profile names no registry for checks");
+        Verdict offline = castle.check("model.yaml", Fixtures.orders(), Profile.fromYaml(Fixtures.read("profile.yaml")
+                + "  registry:\n    url: http://registry.example\n"), catalog);
+        assertTrue(offline.notices().stream().anyMatch(n -> n.contains("without it (offline)")), offline.notices().toString());
     }
 }

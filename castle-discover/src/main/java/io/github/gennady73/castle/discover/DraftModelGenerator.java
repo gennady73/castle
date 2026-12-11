@@ -166,7 +166,7 @@ public final class DraftModelGenerator {
                 y.append("    action: ").append(action).append('\n');
                 y.append("    channel:\n");
                 y.append("      $ref: '#/channels/").append(id).append("'\n");
-                y.append("    # TODO x-castle-rates: { messagesPerSecond: ... }\n");
+                y.append("    # TODO x-castle-rates: { messagesPerSecond: ..., avgMessageBytes: ..., peakFactor: ... }\n");
                 y.append("    x-castle-access:\n");
                 y.append("      principal: ").append(scalar(access)).append('\n');
             }

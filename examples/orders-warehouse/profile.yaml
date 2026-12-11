@@ -15,6 +15,7 @@ profile:
     minReplicas: 3                # replication floor; min.insync.replicas must stay below replicas
     maxRetentionBytes: 107374182400   # 100 GiB per partition
     maxMessageBytes: 1048576          # 1 MiB
+    maxBytesPerSecond: 5242880        # 5 MiB/s peak write load per topic
   classifications: [public, internal, sensitive, secret]
   securityReviewClassifications: [sensitive, secret]
   environments: [dev, test, prod]
@@ -24,6 +25,8 @@ profile:
     # teams:                        # a team that keeps its own convention
     #   team-payments:
     #     group: "payments.{principal}.{name}"
+  # registry:                     # schema-compatible: the registry CI can reach (read-only)
+  #   url: https://schema-registry.example.com/apis/ccompat/v7
   roles:
     human:data-owner: owner-team          # the team that owns the topic in question
     human:security: team:security-reviewers

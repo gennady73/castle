@@ -12,6 +12,7 @@ import io.github.gennady73.castle.model.AsyncApiReader;
 import io.github.gennady73.castle.model.CastleModel;
 import io.github.gennady73.castle.model.ModelDocument;
 import io.github.gennady73.castle.model.YamlLoader;
+import io.github.gennady73.castle.policy.CheckSources;
 import io.github.gennady73.castle.policy.PolicyEngine;
 import io.github.gennady73.castle.policy.Profile;
 import io.github.gennady73.castle.policy.Verdict;
@@ -20,7 +21,8 @@ import java.util.List;
 /**
  * The core API. Every surface (CLI, CI, a future HTTP endpoint for the web editor, a future
  * language server) calls these functions and nothing else. They are pure: inputs in, result out,
- * no network and no files.
+ * no network and no files. The one exception is opt-in: a caller may pass {@link CheckSources}
+ * with a schema registry and the model's directory, for the {@code schema-compatible} control.
  */
 public final class Castle {
 
@@ -40,6 +42,12 @@ public final class Castle {
     public Verdict check(String modelName, String modelText, Profile profile, Catalog catalog) {
         ModelDocument doc = YamlLoader.load(modelText);
         return engine.check(modelName, doc, profile, catalog);
+    }
+
+    /** The request check, with a schema registry and the model's directory for schema checks. */
+    public Verdict check(String modelName, String modelText, Profile profile, Catalog catalog, CheckSources sources) {
+        ModelDocument doc = YamlLoader.load(modelText);
+        return engine.check(modelName, doc, profile, catalog, sources);
     }
 
     /** Whether the approvals given so far satisfy the verdict. The requester never counts. */

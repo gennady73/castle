@@ -9,6 +9,10 @@ import java.util.Map;
 /**
  * The per-organization plug-in: default level, rules that raise it, capacity limits, allowed
  * classifications, and which team or group stands behind each human role.
+ *
+ * @param registryUrl the schema registry's Confluent-compatible API root that
+ *        {@code schema-compatible} asks from CI (profile {@code registry.url}); null when the
+ *        organization does not check schemas before merge
  */
 public record Profile(
         int defaultLevel,
@@ -18,7 +22,8 @@ public record Profile(
         List<String> securityReviewClassifications,
         List<String> environments,
         Map<String, String> roles,
-        Naming naming) {
+        Naming naming,
+        String registryUrl) {
 
     /** Raises the level to {@code level} when every condition in {@code when} matches. */
     public record RaiseRule(Map<String, String> when, int level) {
@@ -39,11 +44,13 @@ public record Profile(
      *
      * @param minReplicas the replication floor; {@code min.insync.replicas} must also stay below
      *        the replica count so one broker can be down without stopping writes
+     * @param maxBytesPerSecond the write budget of one topic at peak: the sum over the model's
+     *        {@code send} operations on it of messagesPerSecond x avgMessageBytes x peakFactor
      */
     public record Limits(Long maxPartitions, Long maxRetentionMs, Long maxReplicas, Long minReplicas,
-            Long maxRetentionBytes, Long maxMessageBytes) {
+            Long maxRetentionBytes, Long maxMessageBytes, Long maxBytesPerSecond) {
 
-        public static final Limits NONE = new Limits(null, null, null, null, null, null);
+        public static final Limits NONE = new Limits(null, null, null, null, null, null, null);
     }
 
     /**
@@ -101,7 +108,8 @@ public record Profile(
                 List.of("sensitive", "secret"),
                 List.of("dev", "test", "prod"),
                 Map.of("human:data-owner", OWNER_TEAM),
-                Naming.DEFAULT);
+                Naming.DEFAULT,
+                null);
     }
 
     /** Team id behind a role such as {@code human:security}, or {@link #OWNER_TEAM}. */
@@ -159,7 +167,8 @@ public record Profile(
         if (m.get("limits") instanceof Map<?, ?> l) {
             limits = new Limits(longOrNull(l.get("maxPartitions")), longOrNull(l.get("maxRetentionMs")),
                     longOrNull(l.get("maxReplicas")), longOrNull(l.get("minReplicas")),
-                    longOrNull(l.get("maxRetentionBytes")), longOrNull(l.get("maxMessageBytes")));
+                    longOrNull(l.get("maxRetentionBytes")), longOrNull(l.get("maxMessageBytes")),
+                    longOrNull(l.get("maxBytesPerSecond")));
         }
         Map<String, String> roles = new LinkedHashMap<>(d.roles());
         if (m.get("roles") instanceof Map<?, ?> r) {
@@ -170,7 +179,9 @@ public record Profile(
                 stringList(m.get("securityReviewClassifications"), d.securityReviewClassifications()),
                 stringList(m.get("environments"), d.environments()),
                 Map.copyOf(roles),
-                Naming.parse(m.get("naming"), d.naming()));
+                Naming.parse(m.get("naming"), d.naming()),
+                m.get("registry") instanceof Map<?, ?> reg && reg.get("url") instanceof String u && !u.isBlank()
+                        ? u : null);
     }
 
     private static Long longOrNull(Object o) {
