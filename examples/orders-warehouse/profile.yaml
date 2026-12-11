@@ -15,6 +15,7 @@ profile:
     minReplicas: 3                # replication floor; min.insync.replicas must stay below replicas
     maxRetentionBytes: 107374182400   # 100 GiB per partition
     maxMessageBytes: 1048576          # 1 MiB
+    maxBytesPerSecond: 5242880        # 5 MiB/s peak write load per topic
   classifications: [public, internal, sensitive, secret]
   securityReviewClassifications: [sensitive, secret]
   environments: [dev, test, prod]

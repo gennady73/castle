@@ -44,5 +44,6 @@ operations:
       $ref: '#/channels/stockReserved'
     x-castle-rates:
       messagesPerSecond: 150
+      avgMessageBytes: 256
     x-castle-access:
       principal: warehouse-service

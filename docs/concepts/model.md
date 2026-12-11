@@ -54,7 +54,8 @@ From one model Castle can generate:
   `KafkaTopic` and `KafkaUser`).
 - Schema registry subjects from the message payloads.
 - Internal topics and prefix ACLs implied by a Kafka Streams `application.id`.
-- Trial-run thresholds from `x-castle-rates`.
+- Trial-run thresholds from `x-castle-rates`; the `throughput-budget` control already checks
+  the peak write load against the profile.
 - Diagrams at three levels of detail.
 
 ## Sketch

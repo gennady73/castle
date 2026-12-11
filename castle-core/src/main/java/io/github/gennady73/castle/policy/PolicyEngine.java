@@ -45,6 +45,7 @@ public final class PolicyEngine {
 
         List<String> reasons = new ArrayList<>();
         int level = computeLevel(ctx, reasons);
+        ctx.level = level;
 
         List<Verdict.ControlResult> results = new ArrayList<>();
         List<Verdict.RequiredApproval> approvals = new ArrayList<>();
@@ -78,14 +79,28 @@ public final class PolicyEngine {
         Verdict.Outcome outcome = failed ? Verdict.Outcome.FAIL
                 : approvals.isEmpty() ? Verdict.Outcome.PASS : Verdict.Outcome.NEEDS_APPROVAL;
         return new Verdict(Castle.VERSION, modelName, read.model().hash(), catalog.contentHash(), outcome, level,
-                List.copyOf(reasons), List.copyOf(results), List.copyOf(approvals), notices(catalog));
+                List.copyOf(reasons), List.copyOf(results), List.copyOf(approvals), notices(catalog, ctx.notices));
     }
 
-    private static List<String> notices(Catalog catalog) {
-        return catalog.breakGlass().stream()
+    private static List<String> notices(Catalog catalog, List<String> fromChecks) {
+        List<String> out = new ArrayList<>(catalog.breakGlass().stream()
                 .map(b -> "Catalog break-glass override '" + b.id() + "' is active until " + b.expires()
                         + " (approved by " + b.approvedBy() + "): " + b.reason())
-                .toList();
+                .toList());
+        out.addAll(fromChecks);
+        return List.copyOf(out);
+    }
+
+    /** From this level a check that lacks its data fails; below it, the gap is a notice. */
+    static final int STRICT_FROM_LEVEL = 3;
+
+    /** Data a check needs is missing: a finding from {@link #STRICT_FROM_LEVEL}, a notice below it. */
+    private static void missing(Context ctx, List<Finding> out, String control, String message, String pointer) {
+        if (ctx.level >= STRICT_FROM_LEVEL) {
+            out.add(new Finding(message, pointer, ctx.doc.rangeOf(pointer)));
+        } else {
+            ctx.notices.add(control + " not checked: " + message);
+        }
     }
 
     private static Verdict.ControlResult result(Control control, List<Finding> findings, String evidence) {
@@ -140,6 +155,9 @@ public final class PolicyEngine {
             case "purpose-and-schema" -> purposeAndSchema(ctx, out);
             case "classification-declared" -> classificationDeclared(ctx, out);
             case "replication-floor" -> replicationFloor(ctx, out);
+            case "throughput-budget" -> {
+                return throughputBudget(ctx, out);
+            }
             case "principal-declared" -> principalDeclared(ctx, out);
             case "group-naming" -> groupNaming(ctx, out);
             case "least-privilege-acls" -> leastPrivilegeAcls(ctx, out);
@@ -189,6 +207,74 @@ public final class PolicyEngine {
                         + r + "), or writes stop whenever one broker is down", at, ctx.doc.rangeOf(at)));
             }
         }
+    }
+
+    /**
+     * The model's peak write rate on each topic stays within the profile's per-topic budget. Each
+     * {@code send} operation adds messagesPerSecond x avgMessageBytes x peakFactor (default 1)
+     * from {@code x-castle-rates}. Without a budget in the profile there is nothing to check.
+     *
+     * @return evidence: the peak bytes per second per topic
+     */
+    private static String throughputBudget(Context ctx, List<Finding> out) {
+        Long budget = ctx.profile.limits().maxBytesPerSecond();
+        if (budget == null) {
+            return null;
+        }
+        Map<String, Double> peak = new java.util.LinkedHashMap<>();
+        Map<String, String> firstPointer = new java.util.LinkedHashMap<>();
+        for (CastleModel.Operation op : ctx.model.operations()) {
+            if (!op.isSend() || op.channelId() == null) {
+                continue;
+            }
+            Optional<CastleModel.Channel> ch = ctx.model.channel(op.channelId());
+            if (ch.isEmpty() || ch.get().address() == null) {
+                continue;
+            }
+            String ratesPointer = Pointers.child(op.pointer(), Extensions.RATES);
+            Double rate = asDouble(op.rates().get("messagesPerSecond"));
+            Double size = asDouble(op.rates().get("avgMessageBytes"));
+            Double factor = op.rates().get("peakFactor") == null ? Double.valueOf(1) : asDouble(op.rates().get("peakFactor"));
+            if (rate == null || size == null || factor == null) {
+                String what = rate == null ? "messagesPerSecond" : size == null ? "avgMessageBytes" : "peakFactor";
+                missing(ctx, out, "throughput-budget", "Operation '" + op.id() + "' has no numeric x-castle-rates."
+                        + what + ", so its load on '" + ch.get().address() + "' is unknown",
+                        op.rates().isEmpty() ? op.pointer() : ratesPointer);
+                continue;
+            }
+            peak.merge(ch.get().address(), rate * size * factor, Double::sum);
+            firstPointer.putIfAbsent(ch.get().address(), ratesPointer);
+        }
+        peak.forEach((topic, bytes) -> {
+            if (bytes > budget) {
+                String at = firstPointer.get(topic);
+                out.add(new Finding(String.format(java.util.Locale.ROOT,
+                        "Peak write load on '%s' is %s/s, over the budget of %s/s (messagesPerSecond x avgMessageBytes x peakFactor)",
+                        topic, bytesText(bytes), bytesText(budget)), at, ctx.doc.rangeOf(at)));
+            }
+        });
+        if (peak.isEmpty()) {
+            return null;
+        }
+        StringBuilder evidence = new StringBuilder();
+        peak.forEach((topic, bytes) -> evidence.append(evidence.isEmpty() ? "" : ", ").append(topic).append(": ")
+                .append(Math.round(bytes)).append(" B/s"));
+        return evidence.append(" (budget ").append(budget).append(" B/s per topic)").toString();
+    }
+
+    private static Double asDouble(Object v) {
+        return v instanceof Number n ? n.doubleValue() : null;
+    }
+
+    private static String bytesText(double bytes) {
+        String[] units = {"B", "KiB", "MiB", "GiB"};
+        int u = 0;
+        while (bytes >= 1024 && u < units.length - 1) {
+            bytes /= 1024;
+            u++;
+        }
+        return (bytes == Math.rint(bytes) ? String.valueOf((long) bytes)
+                : String.format(java.util.Locale.ROOT, "%.1f", bytes)) + " " + units[u];
     }
 
     private static Long asLong(Object v) {
@@ -466,6 +552,10 @@ public final class PolicyEngine {
         final CastleModel model;
         final Profile profile;
         final Catalog catalog;
+        /** The request's level, set once it is computed. */
+        int level;
+        /** Notices a check adds when data it needs is missing below the strict level. */
+        final List<String> notices = new ArrayList<>();
 
         Context(ModelDocument doc, CastleModel model, Profile profile, Catalog catalog) {
             this.doc = doc;

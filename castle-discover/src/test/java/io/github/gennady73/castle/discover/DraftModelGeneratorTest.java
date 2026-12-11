@@ -105,7 +105,9 @@ class DraftModelGeneratorTest {
                 .replace("    # TODO x-castle-purpose: what one event on this topic means",
                         "    x-castle-purpose: One event per order whose stock was reserved.")
                 .replace("    # TODO x-castle-classification: public, internal, sensitive or secret",
-                        "    x-castle-classification: internal");
+                        "    x-castle-classification: internal")
+                .replace("    # TODO x-castle-rates: { messagesPerSecond: ..., avgMessageBytes: ..., peakFactor: ... }",
+                        "    x-castle-rates: { messagesPerSecond: 50, avgMessageBytes: 512, peakFactor: 2 }");
         completed = dropChannel(completed, "warehouseAuditV1");
         Verdict filled = castle.check("draft.yaml", completed, profile, catalog);
         assertEquals(Verdict.Status.PASS, status(filled, "owner-exists"), filled.allFindings() + "\n" + completed);

@@ -266,11 +266,13 @@ class PolicyEngineTest {
         String model = Fixtures.warehouse().replace("""
                     x-castle-rates:
                       messagesPerSecond: 150
+                      avgMessageBytes: 256
                     x-castle-access:
                       principal: warehouse-service
                 """, """
                     x-castle-rates:
                       messagesPerSecond: 150
+                      avgMessageBytes: 256
                 """);
         Verdict.ControlResult p = control(check(model), "principal-declared").orElseThrow();
         assertEquals(Verdict.Status.FAIL, p.status());
@@ -363,5 +365,40 @@ class PolicyEngineTest {
         IllegalArgumentException e = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> Profile.fromYaml(Fixtures.read("profile.yaml") + "  naming:\n    group: \"{principle}\"\n"));
         assertTrue(e.getMessage().contains("Unknown placeholder {principle}"), e.getMessage());
+    }
+
+    // ------------------------------------------------------------------ controls phase B
+
+    @Test
+    void peakWriteLoadWithinTheBudgetPasses() {
+        Verdict v = check(Fixtures.orders());
+        Verdict.ControlResult t = control(v, "throughput-budget").orElseThrow();
+        assertEquals(Verdict.Status.PASS, t.status(), t.findings().toString());
+        // 200 msg/s x 1024 B x 3
+        assertTrue(t.evidence().contains("orders.order-created.v1: 614400 B/s"), t.evidence());
+    }
+
+    @Test
+    void peakWriteLoadOverTheBudgetFailsAtTheRates() {
+        String model = Fixtures.orders().replace("messagesPerSecond: 200", "messagesPerSecond: 2000");
+        Verdict.ControlResult t = control(check(model), "throughput-budget").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, t.status());
+        assertTrue(t.findings().get(0).message().contains("5.9 MiB/s, over the budget of 5 MiB/s"),
+                t.findings().toString());
+        int line = t.findings().get(0).range().startLine();
+        assertTrue(model.lines().toList().get(line - 1).contains("x-castle-rates"));
+    }
+
+    @Test
+    void missingRatesFailFromLevelThreeAndAreANoticeBelow() {
+        String model = Fixtures.warehouse().replace("      avgMessageBytes: 256\n", "");
+        Verdict prod = check(model);
+        assertEquals(Verdict.Status.FAIL, control(prod, "throughput-budget").orElseThrow().status());
+
+        Verdict dev = check(model.replace("x-castle-environment: prod", "x-castle-environment: dev"));
+        assertEquals(1, dev.level());
+        assertEquals(Verdict.Status.PASS, control(dev, "throughput-budget").orElseThrow().status());
+        assertTrue(dev.notices().stream().anyMatch(n -> n.startsWith("throughput-budget not checked")
+                && n.contains("avgMessageBytes")), dev.notices().toString());
     }
 }

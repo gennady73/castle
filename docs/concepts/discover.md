@@ -84,7 +84,7 @@ operations:
     action: send
     channel:
       $ref: '#/channels/warehouseStockReservedV1'
-    # TODO x-castle-rates: { messagesPerSecond: ... }
+    # TODO x-castle-rates: { messagesPerSecond: ..., avgMessageBytes: ..., peakFactor: ... }
     x-castle-access:
       principal: warehouse-service
 ```
