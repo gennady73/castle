@@ -14,3 +14,4 @@
 | [0010](0010-generators.md) | Own Strimzi generator first, SpecMesh export later | Accepted; SpecMesh export replaced by 0012 |
 | [0011](0011-gitlab-free-approval-gate.md) | GitLab Free approval gate: API, own logic, scheduled sweep | Accepted |
 | [0012](0012-provision-from-asyncapi-3.md) | Provision straight from AsyncAPI 3; no SpecMesh export, no TypeScript rewrite | Accepted |
+| [0013](0013-generated-resources-in-the-merge-request.md) | Generated resources travel in the merge request; CI checks they are current | Accepted |
