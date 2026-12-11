@@ -27,7 +27,29 @@ public record Profile(
         Map<String, String> roles,
         Naming naming,
         String registryUrl,
-        Rates defaultRates) {
+        Rates defaultRates,
+        Recertify recertify) {
+
+    /**
+     * How often data owners confirm access ({@code access-recertified}): {@code recertify.days},
+     * default 90, and shorter periods per classification. Each value is 1 to {@value #MAX_RECERTIFY_DAYS}
+     * days, so a profile can't empty the control by setting years.
+     */
+    public record Recertify(int days, Map<String, Integer> byClassification) {
+
+        public static final Recertify DEFAULT = new Recertify(90, Map.of());
+
+        public Recertify {
+            byClassification = byClassification == null ? Map.of() : Map.copyOf(byClassification);
+        }
+
+        public int daysFor(String classification) {
+            Integer own = classification == null ? null : byClassification.get(classification);
+            return own != null ? Math.min(own, days) : days;
+        }
+    }
+
+    public static final int MAX_RECERTIFY_DAYS = 365;
 
     /**
      * Rates assumed for an operation that declares none, below level 3 only ({@code defaults.rates}).
@@ -161,7 +183,8 @@ public record Profile(
                 Map.of("human:data-owner", OWNER_TEAM),
                 Naming.DEFAULT,
                 null,
-                null);
+                null,
+                Recertify.DEFAULT);
     }
 
     /**
@@ -255,7 +278,8 @@ public record Profile(
                 Naming.parse(m.get("naming"), d.naming()),
                 m.get("registry") instanceof Map<?, ?> reg && reg.get("url") instanceof String u && !u.isBlank()
                         ? u : null,
-                m.get("defaults") instanceof Map<?, ?> defs ? rates(defs.get("rates")) : null);
+                m.get("defaults") instanceof Map<?, ?> defs ? rates(defs.get("rates")) : null,
+                recertify(m.get("recertify"), classifications));
     }
 
     private static Limits limits(Map<?, ?> l, Map<String, Limits> byClassification) {
@@ -288,6 +312,33 @@ public record Profile(
         }
         double peak = m.get("peakFactor") instanceof Number pf ? pf.doubleValue() : 1;
         return new Rates(mps.doubleValue(), bytes.doubleValue(), peak);
+    }
+
+    private static Recertify recertify(Object o, List<String> classifications) {
+        if (!(o instanceof Map<?, ?> m)) {
+            return Recertify.DEFAULT;
+        }
+        int days = m.get("days") == null ? Recertify.DEFAULT.days() : recertifyDays(m.get("days"), "recertify.days");
+        Map<String, Integer> byClassification = new LinkedHashMap<>();
+        if (m.get("byClassification") instanceof Map<?, ?> bc) {
+            bc.forEach((k, v) -> {
+                String c = String.valueOf(k);
+                if (!classifications.contains(c)) {
+                    throw new IllegalArgumentException("recertify.byClassification names '" + c + "', which is not one of "
+                            + classifications);
+                }
+                byClassification.put(c, recertifyDays(v, "recertify.byClassification." + c));
+            });
+        }
+        return new Recertify(days, byClassification);
+    }
+
+    private static int recertifyDays(Object v, String key) {
+        if (!(v instanceof Number n) || n.intValue() < 1 || n.intValue() > MAX_RECERTIFY_DAYS) {
+            throw new IllegalArgumentException(key + " must be a number of days from 1 to " + MAX_RECERTIFY_DAYS
+                    + ", got " + v);
+        }
+        return n.intValue();
     }
 
     private static Long longOrNull(Object o) {

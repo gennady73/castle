@@ -88,6 +88,17 @@ in the sources with `topics.strimzi.gitlab` (a group or a list of projects and t
 folder); see [the catalog](../../docs/concepts/catalog.md). The token named by its `tokenEnv`
 needs `read_api` on those projects.
 
+## Access recertification
+
+The level 5 control `access-recertified` runs as `castle-recertify` from a schedule, for example
+weekly, with `CASTLE_RECERTIFY=true` and `CASTLE_RECERTIFY_GITOPS` set to the GitOps folders that
+hold the `KafkaUser` resources. Each team whose topics other teams use gets one issue, labelled
+`castle-recertify` and the team id, with a checkbox per grant. The owner ticks the grants to keep
+and closes the issue, and the closed issue is the evidence. The next issue opens when the
+team's period has passed since then. An issue open longer than the period is labelled
+`castle-overdue`, with one note. Castle revokes nothing; removing a grant is a change to the model
+that requests it. Preview a round with `castle recertify` or `castle gitlab recertify --dry-run`.
+
 ## What approvers see
 
 - Castle updates two notes on the merge request: the check report and the approvals state.

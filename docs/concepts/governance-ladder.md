@@ -177,6 +177,17 @@ limits:
   teamBudgets: { team-orders: 52428800 }
 ```
 
+`access-recertified` (level 5) runs from a schedule and only reports: each owning team gets an
+issue listing every other team's grants on its topics, and confirms them by ticking and closing
+it. The period is 90 days by default, set in the profile and shorter per classification, between
+1 and 365 days:
+
+```yaml
+recertify:
+  days: 90
+  byClassification: { secret: 30 }
+```
+
 ### Organization profile
 
 The per-organization plug-in. It sets a default level and rules that raise it.

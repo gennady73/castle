@@ -20,7 +20,7 @@ import picocli.CommandLine.Spec;
                 "CI_API_V4_URL, CI_PROJECT_ID, CI_MERGE_REQUEST_IID. The token is read from the",
                 "variable named by --token-env (default CASTLE_GITLAB_TOKEN); it needs the api scope."},
         subcommands = {GitLabCommand.Gate.class, GitLabCommand.Note.class, GitLabCommand.Sweep.class,
-                GitLabCommand.Commit.class})
+                GitLabCommand.Commit.class, GitLabCommand.Recertify.class})
 final class GitLabCommand implements Runnable {
 
     static final String WAITING_HINT =
@@ -177,6 +177,42 @@ final class GitLabCommand implements Runnable {
                 String id = api.commitFile(ref, target, content, msg, previous.orElse(null));
                 w.printf("committed %s to %s: %s%n", target, ref, id);
             }
+            w.flush();
+            return CastleCli.EXIT_PASS;
+        }
+    }
+
+    @Command(name = "recertify", mixinStandardHelpOptions = true,
+            description = {"Run a round of the access-recertified control from a schedule: one issue per",
+                    "owning team listing the grants on its topics, opened when its period has passed since",
+                    "the last one was closed; an issue open longer than the period is labelled overdue.",
+                    "Nothing is revoked."})
+    static final class Recertify implements Callable<Integer> {
+        @Mixin
+        Connection connection;
+
+        @Option(names = "--gitops", required = true, split = ",", description = "GitOps folders with KafkaUser resources.")
+        List<Path> gitops;
+
+        @Option(names = "--catalog", required = true, description = "Catalog snapshot (JSON), for topic owners.")
+        Path catalog;
+
+        @Option(names = "--profile", description = "Organization profile, for the recertify periods.")
+        Path profile;
+
+        @Option(names = "--dry-run", description = "Say what would happen without changing issues.")
+        boolean dryRun;
+
+        @Spec
+        CommandSpec spec;
+
+        @Override
+        public Integer call() throws Exception {
+            var reviews = RecertifyCommand.reviews(gitops, catalog, profile);
+            var lines = new io.github.gennady73.castle.forge.gitlab.GitLabRecertify(connection.api())
+                    .run(reviews, java.time.Instant.now(), dryRun);
+            PrintWriter w = spec.commandLine().getOut();
+            lines.forEach(w::println);
             w.flush();
             return CastleCli.EXIT_PASS;
         }

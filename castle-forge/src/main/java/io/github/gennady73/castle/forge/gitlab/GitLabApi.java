@@ -43,6 +43,11 @@ public class GitLabApi {
     public record RepoFile(String content, String lastCommitId) {
     }
 
+    /** An issue, with what the recertification round needs. */
+    public record Issue(long iid, String title, String description, String state, Instant createdAt, Instant closedAt,
+            List<String> labels) {
+    }
+
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final String base;
     private final String project;
@@ -189,6 +194,39 @@ public class GitLabApi {
                 "actions", List.of(action)));
         String res = send(jsonRequest(p("/repository/commits")).method("POST", HttpRequest.BodyPublishers.ofString(json)));
         return JSON.readTree(res).path("id").asText();
+    }
+
+    /** Every issue with this label, open and closed. */
+    public List<Issue> issues(String label) throws IOException, InterruptedException {
+        List<Issue> out = new ArrayList<>();
+        for (JsonNode n : getAll(p("/issues?state=all&labels=" + URLEncoder.encode(label, StandardCharsets.UTF_8)))) {
+            List<String> labels = new ArrayList<>();
+            n.path("labels").forEach(l -> labels.add(l.asText()));
+            out.add(new Issue(n.path("iid").asLong(), n.path("title").asText(""), n.path("description").asText(""),
+                    n.path("state").asText(""), instant(n.path("created_at")), instant(n.path("closed_at")), labels));
+        }
+        return out;
+    }
+
+    private static Instant instant(JsonNode n) {
+        return n.isMissingNode() || n.isNull() || n.asText().isBlank() ? null : Instant.parse(n.asText());
+    }
+
+    /** @return the new issue's iid */
+    public long createIssue(String title, String description, List<String> labels) throws IOException, InterruptedException {
+        String json = JSON.writeValueAsString(Map.of("title", title, "description", description,
+                "labels", String.join(",", labels)));
+        return JSON.readTree(send(jsonRequest(p("/issues")).method("POST", HttpRequest.BodyPublishers.ofString(json))))
+                .path("iid").asLong();
+    }
+
+    public void addIssueLabels(long iid, List<String> labels) throws IOException, InterruptedException {
+        String json = JSON.writeValueAsString(Map.of("add_labels", String.join(",", labels)));
+        send(jsonRequest(p("/issues/" + iid)).method("PUT", HttpRequest.BodyPublishers.ofString(json)));
+    }
+
+    public void createIssueNote(long iid, String body) throws IOException, InterruptedException {
+        send(jsonRequest(p("/issues/" + iid + "/notes")).method("POST", body(body)));
     }
 
     private static HttpRequest.BodyPublisher body(String body) throws IOException {

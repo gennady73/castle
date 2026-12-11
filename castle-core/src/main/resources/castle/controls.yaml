@@ -133,7 +133,7 @@ controls:
     level: 5
     by: human:data-owner
     when: every 90d
-    description: The data owner certifies existing access again.
+    description: The data owner certifies existing access again (profile recertify.days, default 90, at most 365).
 
   - id: no-drift
     intent: traceability
