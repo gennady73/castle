@@ -522,4 +522,52 @@ class PolicyEngineTest {
         assertEquals(Verdict.Outcome.PASS, down.verdict(), down.controls().toString());
         assertTrue(down.notices().stream().anyMatch(n -> n.contains("HTTP 503")), down.notices().toString());
     }
+
+    // ------------------------------------------------------------------ limits by classification
+
+    private static Profile withClassLimits(String byClassification) {
+        String profile = Fixtures.read("profile.yaml");
+        int at = profile.indexOf("    byClassification:");
+        int end = profile.indexOf("  classifications:");
+        return Profile.fromYaml(profile.substring(0, at) + "    byClassification:\n" + byClassification
+                + profile.substring(end));
+    }
+
+    @Test
+    void retentionOverTheClassificationsLimitFailsAndSaysWhichLimit() {
+        Profile p = withClassLimits("      internal: { maxRetentionMs: 86400000 }\n");
+        Verdict v = castle.check("model.yaml", Fixtures.orders(), p, catalog);
+        Verdict.ControlResult c = control(v, "capacity-limits").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, c.status());
+        assertTrue(c.findings().get(0).message().contains("over the limit of 86400000 for internal topics"),
+                c.findings().toString());
+        // A looser classification limit never loosens the general one.
+        Profile loose = withClassLimits("      internal: { maxRetentionMs: 999999999999 }\n");
+        assertEquals(Verdict.Status.PASS, control(castle.check("model.yaml", Fixtures.orders(), loose, catalog),
+                "capacity-limits").orElseThrow().status());
+        // Other classifications are not affected.
+        Profile other = withClassLimits("      secret: { maxRetentionMs: 1 }\n");
+        assertEquals(Verdict.Status.PASS, control(castle.check("model.yaml", Fixtures.orders(), other, catalog),
+                "capacity-limits").orElseThrow().status());
+    }
+
+    @Test
+    void classificationLimitsMustNameAKnownClassification() {
+        IllegalArgumentException e = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> withClassLimits("      top-secret: { maxRetentionMs: 1 }\n"));
+        assertTrue(e.getMessage().contains("top-secret"), e.getMessage());
+    }
+
+    @Test
+    void classificationIsRequiredFromLevelTwo() {
+        String unclassified = Fixtures.orders().replace("    x-castle-classification: internal\n", "");
+        Verdict prod = check(unclassified);
+        assertTrue(prod.level() >= 2);
+        assertEquals(Verdict.Status.FAIL, control(prod, "classification-declared").orElseThrow().status());
+        Profile levelOne = Profile.fromYaml(Fixtures.read("profile.yaml").replace("level: 3", "level: 1"));
+        Verdict dev = castle.check("model.yaml", unclassified.replace("x-castle-environment: prod", "x-castle-environment: dev")
+                .replace("x-castle-level", "x-castle-level-unused"), levelOne, catalog);
+        assertEquals(1, dev.level());
+        assertTrue(control(dev, "classification-declared").isEmpty());
+    }
 }

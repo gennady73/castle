@@ -49,9 +49,38 @@ public record Profile(
      *        {@code send} operations on it of messagesPerSecond x avgMessageBytes x peakFactor
      */
     public record Limits(Long maxPartitions, Long maxRetentionMs, Long maxReplicas, Long minReplicas,
-            Long maxRetentionBytes, Long maxMessageBytes, Long maxBytesPerSecond) {
+            Long maxRetentionBytes, Long maxMessageBytes, Long maxBytesPerSecond,
+            Map<String, Limits> byClassification) {
 
-        public static final Limits NONE = new Limits(null, null, null, null, null, null, null);
+        public static final Limits NONE = new Limits(null, null, null, null, null, null, null, Map.of());
+
+        public Limits {
+            byClassification = byClassification == null ? Map.of() : Map.copyOf(byClassification);
+        }
+
+        /**
+         * The limits for a topic of this classification: for each limit, the tighter of the general
+         * value and the classification's own ({@code limits.byClassification}). A minimum, such as
+         * {@code minReplicas}, takes the higher value.
+         */
+        public Limits forClassification(String classification) {
+            Limits c = classification == null ? null : byClassification.get(classification);
+            if (c == null) {
+                return this;
+            }
+            return new Limits(min(maxPartitions, c.maxPartitions), min(maxRetentionMs, c.maxRetentionMs),
+                    min(maxReplicas, c.maxReplicas), max(minReplicas, c.minReplicas),
+                    min(maxRetentionBytes, c.maxRetentionBytes), min(maxMessageBytes, c.maxMessageBytes),
+                    min(maxBytesPerSecond, c.maxBytesPerSecond), Map.of());
+        }
+
+        private static Long min(Long a, Long b) {
+            return a == null ? b : b == null ? a : Long.valueOf(Math.min(a, b));
+        }
+
+        private static Long max(Long a, Long b) {
+            return a == null ? b : b == null ? a : Long.valueOf(Math.max(a, b));
+        }
     }
 
     /**
@@ -174,23 +203,43 @@ public record Profile(
         }
         Limits limits = d.limits();
         if (m.get("limits") instanceof Map<?, ?> l) {
-            limits = new Limits(longOrNull(l.get("maxPartitions")), longOrNull(l.get("maxRetentionMs")),
-                    longOrNull(l.get("maxReplicas")), longOrNull(l.get("minReplicas")),
-                    longOrNull(l.get("maxRetentionBytes")), longOrNull(l.get("maxMessageBytes")),
-                    longOrNull(l.get("maxBytesPerSecond")));
+            Map<String, Limits> byClassification = new LinkedHashMap<>();
+            if (l.get("byClassification") instanceof Map<?, ?> bc) {
+                for (Map.Entry<?, ?> e : bc.entrySet()) {
+                    if (!(e.getValue() instanceof Map<?, ?> cl)) {
+                        throw new IllegalArgumentException("limits.byClassification." + e.getKey() + " must be an object");
+                    }
+                    byClassification.put(String.valueOf(e.getKey()), limits(cl, Map.of()));
+                }
+            }
+            limits = limits(l, byClassification);
         }
         Map<String, String> roles = new LinkedHashMap<>(d.roles());
         if (m.get("roles") instanceof Map<?, ?> r) {
             r.forEach((k, v) -> roles.put(String.valueOf(k), String.valueOf(v)));
         }
+        List<String> classifications = stringList(m.get("classifications"), d.classifications());
+        for (String c : limits.byClassification().keySet()) {
+            if (!classifications.contains(c)) {
+                throw new IllegalArgumentException("limits.byClassification names '" + c + "', which is not one of "
+                        + classifications);
+            }
+        }
         return new Profile(defaultLevel, List.copyOf(rules), limits,
-                stringList(m.get("classifications"), d.classifications()),
+                classifications,
                 stringList(m.get("securityReviewClassifications"), d.securityReviewClassifications()),
                 stringList(m.get("environments"), d.environments()),
                 Map.copyOf(roles),
                 Naming.parse(m.get("naming"), d.naming()),
                 m.get("registry") instanceof Map<?, ?> reg && reg.get("url") instanceof String u && !u.isBlank()
                         ? u : null);
+    }
+
+    private static Limits limits(Map<?, ?> l, Map<String, Limits> byClassification) {
+        return new Limits(longOrNull(l.get("maxPartitions")), longOrNull(l.get("maxRetentionMs")),
+                longOrNull(l.get("maxReplicas")), longOrNull(l.get("minReplicas")),
+                longOrNull(l.get("maxRetentionBytes")), longOrNull(l.get("maxMessageBytes")),
+                longOrNull(l.get("maxBytesPerSecond")), byClassification);
     }
 
     private static Long longOrNull(Object o) {

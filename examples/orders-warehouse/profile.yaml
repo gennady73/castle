@@ -16,6 +16,9 @@ profile:
     maxRetentionBytes: 107374182400   # 100 GiB per partition
     maxMessageBytes: 1048576          # 1 MiB
     maxBytesPerSecond: 5242880        # 5 MiB/s peak write load per topic
+    byClassification:                 # tighter limits per classification (the tighter value wins)
+      sensitive: { maxRetentionMs: 259200000 }    # 3 days
+      secret: { maxRetentionMs: 86400000 }        # 1 day
   classifications: [public, internal, sensitive, secret]
   securityReviewClassifications: [sensitive, secret]
   environments: [dev, test, prod]

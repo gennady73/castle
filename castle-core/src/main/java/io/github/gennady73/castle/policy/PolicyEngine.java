@@ -190,8 +190,8 @@ public final class PolicyEngine {
     }
 
     private static void capacityLimits(Context ctx, List<Finding> out) {
-        Profile.Limits limits = ctx.profile.limits();
         for (CastleModel.Channel ch : ctx.ownedChannels()) {
+            Profile.Limits limits = ctx.profile.limits().forClassification(ch.classification());
             limit(ctx, out, ch, "partitions", limits.maxPartitions(), "partitions");
             limit(ctx, out, ch, "retention.ms", limits.maxRetentionMs(), "retention.ms");
             limit(ctx, out, ch, "replicas", limits.maxReplicas(), "replicas");
@@ -207,8 +207,8 @@ public final class PolicyEngine {
      * platform defaults and are not checked here.
      */
     private static void replicationFloor(Context ctx, List<Finding> out) {
-        Long min = ctx.profile.limits().minReplicas();
         for (CastleModel.Channel ch : ctx.ownedChannels()) {
+            Long min = ctx.profile.limits().forClassification(ch.classification()).minReplicas();
             Object replicas = ch.topicSettings().get("replicas");
             Object insync = ch.topicSettings().get("min.insync.replicas");
             Long r = asLong(replicas);
@@ -239,10 +239,12 @@ public final class PolicyEngine {
      * @return evidence: the peak bytes per second per topic
      */
     private static String throughputBudget(Context ctx, List<Finding> out) {
-        Long budget = ctx.profile.limits().maxBytesPerSecond();
-        if (budget == null) {
+        Profile.Limits limits = ctx.profile.limits();
+        if (limits.maxBytesPerSecond() == null
+                && limits.byClassification().values().stream().allMatch(l -> l.maxBytesPerSecond() == null)) {
             return null;
         }
+        Map<String, Long> budgets = new java.util.LinkedHashMap<>();
         Map<String, Double> peak = new java.util.LinkedHashMap<>();
         Map<String, String> firstPointer = new java.util.LinkedHashMap<>();
         for (CastleModel.Operation op : ctx.model.operations()) {
@@ -265,10 +267,15 @@ public final class PolicyEngine {
                 continue;
             }
             peak.merge(ch.get().address(), rate * size * factor, Double::sum);
+            Long topicBudget = limits.forClassification(ch.get().classification()).maxBytesPerSecond();
+            if (topicBudget != null) {
+                budgets.put(ch.get().address(), topicBudget);
+            }
             firstPointer.putIfAbsent(ch.get().address(), ratesPointer);
         }
         peak.forEach((topic, bytes) -> {
-            if (bytes > budget) {
+            Long budget = budgets.get(topic);
+            if (budget != null && bytes > budget) {
                 String at = firstPointer.get(topic);
                 out.add(new Finding(String.format(java.util.Locale.ROOT,
                         "Peak write load on '%s' is %s/s, over the budget of %s/s (messagesPerSecond x avgMessageBytes x peakFactor)",
@@ -279,9 +286,17 @@ public final class PolicyEngine {
             return null;
         }
         StringBuilder evidence = new StringBuilder();
-        peak.forEach((topic, bytes) -> evidence.append(evidence.isEmpty() ? "" : ", ").append(topic).append(": ")
-                .append(Math.round(bytes)).append(" B/s"));
-        return evidence.append(" (budget ").append(budget).append(" B/s per topic)").toString();
+        boolean oneBudget = new java.util.HashSet<>(budgets.values()).size() <= 1 && budgets.size() == peak.size();
+        peak.forEach((topic, bytes) -> {
+            evidence.append(evidence.isEmpty() ? "" : ", ").append(topic).append(": ").append(Math.round(bytes)).append(" B/s");
+            if (!oneBudget) {
+                evidence.append(budgets.containsKey(topic) ? " of " + budgets.get(topic) + " B/s" : " (no budget)");
+            }
+        });
+        if (oneBudget && !budgets.isEmpty()) {
+            evidence.append(" (budget ").append(budgets.values().iterator().next()).append(" B/s per topic)");
+        }
+        return evidence.toString();
     }
 
     /**
@@ -447,9 +462,24 @@ public final class PolicyEngine {
         if (!(v instanceof Number n)) {
             out.add(new Finding(label + " on '" + ch.address() + "' must be a number", pointer, ctx.doc.rangeOf(pointer)));
         } else if (n.longValue() > max) {
-            out.add(new Finding(label + " " + n + " on '" + ch.address() + "' is over the limit of " + max,
+            Profile.Limits own = ch.classification() == null ? null
+                    : ctx.profile.limits().byClassification().get(ch.classification());
+            String which = own != null && !max.equals(generalLimit(ctx.profile.limits(), key))
+                    ? " for " + ch.classification() + " topics" : "";
+            out.add(new Finding(label + " " + n + " on '" + ch.address() + "' is over the limit of " + max + which,
                     pointer, ctx.doc.rangeOf(pointer)));
         }
+    }
+
+    private static Long generalLimit(Profile.Limits l, String key) {
+        return switch (key) {
+            case "partitions" -> l.maxPartitions();
+            case "retention.ms" -> l.maxRetentionMs();
+            case "replicas" -> l.maxReplicas();
+            case "retention.bytes" -> l.maxRetentionBytes();
+            case "max.message.bytes" -> l.maxMessageBytes();
+            default -> null;
+        };
     }
 
     private static void ownerExists(Context ctx, List<Finding> out) {
