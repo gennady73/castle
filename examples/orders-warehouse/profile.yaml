@@ -25,7 +25,8 @@ profile:
     # teams:                        # a team that keeps its own convention
     #   team-payments:
     #     group: "payments.{principal}.{name}"
-  # registry:                     # schema-compatible: the registry CI can reach (read-only)
+  # registry:                     # schema-compatible: the registry CI can reach (read-only). Not the same
+  #                               # setting as generators.registry.url, which the in-cluster Job uses.
   #   url: https://schema-registry.example.com/apis/ccompat/v7
   roles:
     human:data-owner: owner-team          # the team that owns the topic in question

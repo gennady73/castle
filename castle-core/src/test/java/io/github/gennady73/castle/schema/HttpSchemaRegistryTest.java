@@ -38,6 +38,13 @@ class HttpSchemaRegistryTest {
         List<String> seen = new CopyOnWriteArrayList<>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", ex -> {
+            if (ex.getRequestMethod().equals("GET")) {
+                byte[] v = "[1]".getBytes(StandardCharsets.UTF_8);
+                ex.sendResponseHeaders(200, v.length);
+                ex.getResponseBody().write(v);
+                ex.close();
+                return;
+            }
             seen.add(ex.getRequestMethod() + " " + ex.getRequestURI() + " "
                     + ex.getRequestHeaders().getFirst("Authorization") + " "
                     + new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
@@ -66,6 +73,35 @@ class HttpSchemaRegistryTest {
         SchemaRegistry.Answer a = new HttpSchemaRegistry("http://127.0.0.1:1", null, null)
                 .test(new Subjects.Subject("s-value", "s", "JSON", "{}", "/channels/x"));
         assertEquals(SchemaRegistry.Result.UNAVAILABLE, a.result());
-        assertTrue(a.messages().get(0).startsWith("cannot reach http://127.0.0.1:1"), a.messages().toString());
+        assertTrue(a.messages().get(0).startsWith("cannot reach http://127.0.0.1:1: "), a.messages().toString());
+        assertTrue(!a.messages().get(0).endsWith("null"), a.messages().toString());
+    }
+
+    @Test
+    void aCompatibleAnswerForASubjectWithoutVersionsIsANewSubject() throws Exception {
+        // Apicurio answers 200 {"is_compatible":true} for a subject it doesn't have.
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", ex -> {
+            boolean get = ex.getRequestMethod().equals("GET");
+            byte[] b = (get ? "{\"error_code\":40401,\"message\":\"Subject not found\"}" : "{\"is_compatible\":true}")
+                    .getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(get ? 404 : 200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        server.start();
+        try {
+            SchemaRegistry.Answer a = new HttpSchemaRegistry("http://127.0.0.1:" + server.getAddress().getPort(), null, null)
+                    .test(new Subjects.Subject("s-value", "s", "JSON", "{}", "/channels/x"));
+            assertEquals(SchemaRegistry.Result.NEW_SUBJECT, a.result());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void aConnectionErrorWithoutAMessageStillSaysWhy() {
+        assertEquals("connection refused", HttpSchemaRegistry.reason(new java.io.IOException(new java.net.ConnectException())));
+        assertEquals("ClosedChannelException", HttpSchemaRegistry.reason(new java.nio.channels.ClosedChannelException()));
     }
 }

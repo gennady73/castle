@@ -11,10 +11,10 @@ pipeline.
 
 ## Try it
 
-Needs JDK 21 or newer and Maven 3.9 or newer. Maven must run on that JDK: check with `mvn -v`, and set `JAVA_HOME` if it shows an older Java. The build stops with a clear message otherwise.
+Needs JDK 21 or newer. The Maven wrapper (`./mvnw`, or `mvnw.cmd` on Windows) downloads Maven 3.9 on first use; an installed Maven 3.9 or newer works too. Maven must run on that JDK: set `JAVA_HOME` if `./mvnw -v` shows an older Java. The build stops with a clear message otherwise.
 
 ```sh
-mvn -q package
+./mvnw -q package
 cd examples/orders-warehouse
 java -jar ../../castle-cli/target/castle.jar check warehouse-service.asyncapi.yaml \
   --profile profile.yaml --catalog catalog.json
