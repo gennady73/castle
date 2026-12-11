@@ -1,6 +1,7 @@
 package io.github.gennady73.castle.generate;
 
 import io.github.gennady73.castle.model.CastleModel;
+import io.github.gennady73.castle.policy.Profile;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,16 +63,16 @@ final class Quotas {
     record Result(Map<String, Object> values, List<String> notes) {
     }
 
-    Result forPrincipal(CastleModel model, String principal) {
+    Result forPrincipal(CastleModel model, String principal, Profile.Rates assumed) {
         Map<String, Object> values = new LinkedHashMap<>();
         List<String> notes = new ArrayList<>();
-        side(model, principal, true, "producerByteRate", values, notes);
-        side(model, principal, false, "consumerByteRate", values, notes);
+        side(model, principal, true, "producerByteRate", values, notes, assumed);
+        side(model, principal, false, "consumerByteRate", values, notes, assumed);
         return new Result(values, notes);
     }
 
     private void side(CastleModel model, String principal, boolean send, String key, Map<String, Object> values,
-            List<String> notes) {
+            List<String> notes, Profile.Rates assumed) {
         double total = 0;
         boolean any = false;
         for (CastleModel.Operation op : model.operations()) {
@@ -80,6 +81,10 @@ final class Quotas {
             }
             any = true;
             Double bytes = peakBytes(op);
+            if (bytes == null && assumed != null) {
+                bytes = assumed.peakBytesPerSecond();
+                notes.add(key + ": default rate assumed for operation '" + op.id() + "'");
+            }
             if (bytes == null) {
                 notes.add("No " + key + ": operation '" + op.id()
                         + "' needs x-castle-rates messagesPerSecond and avgMessageBytes");

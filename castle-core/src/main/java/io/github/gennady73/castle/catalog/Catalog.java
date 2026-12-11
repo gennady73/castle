@@ -68,8 +68,19 @@ public record Catalog(
         }
     }
 
+    /**
+     * @param peakBytesPerSecond the topic's declared peak write load, from the
+     *        {@code castle.io/peak-bytes-per-second} annotation the Strimzi generator writes; null
+     *        when unknown. Left out of the JSON when null, so older catalogs keep their hash.
+     */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Topic(String name, String owner, Integer partitions, String classification) {
+    public record Topic(String name, String owner, Integer partitions, String classification,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            Long peakBytesPerSecond) {
+
+        public Topic(String name, String owner, Integer partitions, String classification) {
+            this(name, owner, partitions, classification, null);
+        }
     }
 
     public static Catalog fromJson(String json) {

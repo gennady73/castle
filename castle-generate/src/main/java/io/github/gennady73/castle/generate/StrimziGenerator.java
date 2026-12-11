@@ -103,8 +103,14 @@ public final class StrimziGenerator implements Generator {
                 overrides.forEach(config::put);
                 spec.put("config", config);
             }
-            files.add(new GeneratedFile("topics/" + name + ".yaml",
-                    yaml(resource(apiVersion, "KafkaTopic", name, namespace, labels, spec))));
+            Map<String, Object> topic = resource(apiVersion, "KafkaTopic", name, namespace, labels, spec);
+            Long peak = declaredPeak(model, ch);
+            if (peak != null) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> metadata = (Map<String, Object>) topic.get("metadata");
+                metadata.put("annotations", Map.of(PEAK_ANNOTATION, String.valueOf(peak)));
+            }
+            files.add(new GeneratedFile("topics/" + name + ".yaml", yaml(topic)));
         }
 
         // Users: one per principal, with the ACLs its operations need.
@@ -142,7 +148,7 @@ public final class StrimziGenerator implements Generator {
             spec.put("authorization", authorization);
             String note = "";
             if (quotas.applies(model.info().environment())) {
-                Quotas.Result q = quotas.forPrincipal(model, principal);
+                Quotas.Result q = quotas.forPrincipal(model, principal, in.assumedRates());
                 if (!q.values().isEmpty()) {
                     spec.put("quotas", q.values());
                 }
@@ -155,6 +161,29 @@ public final class StrimziGenerator implements Generator {
                     content.substring(0, afterHeader) + note + content.substring(afterHeader)));
         });
         return files;
+    }
+
+    /** Annotation with the topic's declared peak write load, read back by {@code castle catalog build}. */
+    public static final String PEAK_ANNOTATION = "castle.io/peak-bytes-per-second";
+
+    /**
+     * The peak write load the model declares on a topic, summed over its {@code send} operations,
+     * rounded up; null when any of them lacks rates, since a partial sum would understate it.
+     */
+    static Long declaredPeak(CastleModel model, CastleModel.Channel ch) {
+        double total = 0;
+        boolean any = false;
+        for (CastleModel.Operation op : model.operations()) {
+            if (op.isSend() && ch.id().equals(op.channelId())) {
+                Double b = Quotas.peakBytes(op);
+                if (b == null) {
+                    return null;
+                }
+                total += b;
+                any = true;
+            }
+        }
+        return any ? (long) Math.ceil(total) : null;
     }
 
     static boolean ownedByAnotherTeam(Catalog catalog, CastleModel.Channel ch, String owner) {

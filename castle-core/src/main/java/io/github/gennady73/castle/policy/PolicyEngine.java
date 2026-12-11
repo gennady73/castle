@@ -177,6 +177,9 @@ public final class PolicyEngine {
             case "throughput-budget" -> {
                 return throughputBudget(ctx, out);
             }
+            case "team-throughput-budget" -> {
+                return teamThroughputBudget(ctx, out);
+            }
             case "schema-compatible" -> {
                 return schemaCompatible(ctx, out);
             }
@@ -256,17 +259,11 @@ public final class PolicyEngine {
                 continue;
             }
             String ratesPointer = Pointers.child(op.pointer(), Extensions.RATES);
-            Double rate = asDouble(op.rates().get("messagesPerSecond"));
-            Double size = asDouble(op.rates().get("avgMessageBytes"));
-            Double factor = op.rates().get("peakFactor") == null ? Double.valueOf(1) : asDouble(op.rates().get("peakFactor"));
-            if (rate == null || size == null || factor == null) {
-                String what = rate == null ? "messagesPerSecond" : size == null ? "avgMessageBytes" : "peakFactor";
-                missing(ctx, out, "throughput-budget", "Operation '" + op.id() + "' has no numeric x-castle-rates."
-                        + what + ", so its load on '" + ch.get().address() + "' is unknown",
-                        op.rates().isEmpty() ? op.pointer() : ratesPointer);
+            Double bytes = peakOf(ctx, out, "throughput-budget", op, ch.get());
+            if (bytes == null) {
                 continue;
             }
-            peak.merge(ch.get().address(), rate * size * factor, Double::sum);
+            peak.merge(ch.get().address(), bytes, Double::sum);
             Long topicBudget = limits.forClassification(ch.get().classification()).maxBytesPerSecond();
             if (topicBudget != null) {
                 budgets.put(ch.get().address(), topicBudget);
@@ -297,6 +294,103 @@ public final class PolicyEngine {
             evidence.append(" (budget ").append(budgets.values().iterator().next()).append(" B/s per topic)");
         }
         return evidence.toString();
+    }
+
+    /**
+     * The peak write load of one {@code send} operation: messagesPerSecond x avgMessageBytes x
+     * peakFactor (default 1) from {@code x-castle-rates}. When a value is missing, below level 3
+     * the profile's {@code defaults.rates} is assumed, with a notice; otherwise the gap is reported
+     * through {@link #missing} and null comes back.
+     */
+    private static Double peakOf(Context ctx, List<Finding> out, String control, CastleModel.Operation op,
+            CastleModel.Channel ch) {
+        Double rate = asDouble(op.rates().get("messagesPerSecond"));
+        Double size = asDouble(op.rates().get("avgMessageBytes"));
+        Double factor = op.rates().get("peakFactor") == null ? Double.valueOf(1) : asDouble(op.rates().get("peakFactor"));
+        if (rate != null && size != null && factor != null) {
+            return rate * size * factor;
+        }
+        Profile.Rates d = ctx.profile.defaultRates();
+        if (d != null && ctx.level < STRICT_FROM_LEVEL) {
+            String note = "default rate assumed for operation '" + op.id() + "' on '" + ch.address() + "' ("
+                    + bytesText(d.peakBytesPerSecond()) + "/s); declare x-castle-rates before level 3";
+            if (!ctx.notices.contains(note)) {
+                ctx.notices.add(note);
+            }
+            return d.peakBytesPerSecond();
+        }
+        String what = rate == null ? "messagesPerSecond" : size == null ? "avgMessageBytes" : "peakFactor";
+        String ratesPointer = Pointers.child(op.pointer(), Extensions.RATES);
+        missing(ctx, out, control, "Operation '" + op.id() + "' has no numeric x-castle-rates." + what
+                + ", so its load on '" + ch.address() + "' is unknown", op.rates().isEmpty() ? op.pointer() : ratesPointer);
+        return null;
+    }
+
+    /**
+     * The owner team's total peak write load stays within its budget ({@code limits.teamBudgets},
+     * else {@code limits.teamMaxBytesPerSecond}): the catalog's figure for each topic the team
+     * already owns, replaced by this model's load for the topics it writes. A catalog topic without
+     * a figure counts the profile's default rate below level 3 and is reported from level 3.
+     *
+     * @return evidence: the team's total against its budget
+     */
+    private static String teamThroughputBudget(Context ctx, List<Finding> out) {
+        String team = ctx.model.info().owner();
+        Long budget = ctx.profile.limits().teamBudget(team);
+        if (team == null || budget == null) {
+            return SKIPPED;
+        }
+        Map<String, Double> load = new java.util.TreeMap<>();
+        Map<String, String> pointers = new java.util.HashMap<>();
+        for (CastleModel.Operation op : ctx.model.operations()) {
+            if (!op.isSend() || op.channelId() == null) {
+                continue;
+            }
+            Optional<CastleModel.Channel> ch = ctx.model.channel(op.channelId());
+            if (ch.isEmpty() || ch.get().address() == null || !ctx.ownedChannels().contains(ch.get())) {
+                continue;
+            }
+            Double bytes = peakOf(ctx, out, "team-throughput-budget", op, ch.get());
+            if (bytes != null) {
+                load.merge(ch.get().address(), bytes, Double::sum);
+                pointers.putIfAbsent(ch.get().address(), Pointers.child(op.pointer(), Extensions.RATES));
+            }
+        }
+        int fromCatalog = 0;
+        for (Catalog.Topic t : ctx.catalog.topics()) {
+            if (!team.equals(t.owner()) || load.containsKey(t.name())) {
+                continue;
+            }
+            if (ctx.model.channels().stream().anyMatch(c -> t.name().equals(c.address())
+                    && ctx.model.operations().stream().anyMatch(o -> o.isSend() && c.id().equals(o.channelId())))) {
+                continue; // this model writes it; its rates were counted above, or reported as missing
+            }
+            Double bytes = t.peakBytesPerSecond() == null ? null : t.peakBytesPerSecond().doubleValue();
+            if (bytes == null) {
+                Profile.Rates d = ctx.profile.defaultRates();
+                if (d != null && ctx.level < STRICT_FROM_LEVEL) {
+                    bytes = d.peakBytesPerSecond();
+                    ctx.notices.add("default rate assumed for " + team + "'s topic '" + t.name()
+                            + "', which has no peak rate in the catalog");
+                } else {
+                    missing(ctx, out, "team-throughput-budget", team + "'s topic '" + t.name()
+                            + "' has no peak rate in the catalog, so the team's total is unknown; declare its rates in "
+                            + "the model that writes it", Pointers.child("/info", Extensions.OWNER));
+                    continue;
+                }
+            }
+            load.put(t.name(), bytes);
+            fromCatalog++;
+        }
+        double total = load.values().stream().mapToDouble(Double::doubleValue).sum();
+        if (total > budget) {
+            String at = Pointers.child("/info", Extensions.OWNER);
+            out.add(new Finding(String.format(java.util.Locale.ROOT,
+                    "Team %s's peak write load would be %s/s over %d topics, over its budget of %s/s",
+                    team, bytesText(total), load.size(), bytesText(budget)), at, ctx.doc.rangeOf(at)));
+        }
+        return String.format(java.util.Locale.ROOT, "%s: %d B/s over %d topics (%d from the catalog), budget %d B/s",
+                team, Math.round(total), load.size(), fromCatalog, budget);
     }
 
     /**

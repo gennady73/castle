@@ -258,4 +258,26 @@ class CatalogBuildTest {
                 () -> CatalogSourcesConfig.load(dir.resolve("catalog-sources.yaml"), k -> null));
         assertTrue(e.getMessage().contains("group or projects"), e.getMessage());
     }
+
+    @Test
+    void peakRateComesFromTheGeneratorsAnnotation() throws Exception {
+        teams();
+        write("gitops/prod/t.yaml", """
+                kind: KafkaTopic
+                metadata:
+                  name: orders.order-created.v1
+                  labels: { castle.io/owner: team-orders }
+                  annotations: { castle.io/peak-bytes-per-second: '614400' }
+                ---
+                kind: KafkaTopic
+                metadata:
+                  name: orders.bad.v1
+                  labels: { castle.io/owner: team-orders }
+                  annotations: { castle.io/peak-bytes-per-second: 'lots' }
+                """);
+        Catalog c = build("teams: { file: teams.yaml }\ntopics: { strimzi: { paths: [gitops/prod] } }\n");
+        assertEquals(614400L, c.topic("orders.order-created.v1").orElseThrow().peakBytesPerSecond());
+        assertEquals(null, c.topic("orders.bad.v1").orElseThrow().peakBytesPerSecond());
+        assertTrue(c.warnings().stream().anyMatch(w -> w.contains("orders.bad.v1") && w.contains("whole number")));
+    }
 }

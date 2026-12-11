@@ -159,6 +159,24 @@ limits:
     secret:    { maxRetentionMs: 86400000, maxRetentionBytes: 1073741824 }
 ```
 
+Phase C also added `team-throughput-budget`: the owner team's total peak write load over all
+its topics stays within `limits.teamBudgets.<team>`, else `limits.teamMaxBytesPerSecond`. The
+total takes each existing topic's peak from the catalog (the Strimzi generator writes it as the
+`castle.io/peak-bytes-per-second` annotation, and `castle catalog build` reads it back) and this
+model's own load for the topics it writes.
+
+Below level 3, an operation or catalog topic without rates uses the profile's default rate, with
+a notice, so early dev work isn't blocked; quotas use it too. From level 3 rates must be declared,
+so the default never reaches prod:
+
+```yaml
+defaults:
+  rates: { messagesPerSecond: 10, avgMessageBytes: 1024 }   # peakFactor defaults to 1
+limits:
+  teamMaxBytesPerSecond: 20971520     # 20 MiB/s per team
+  teamBudgets: { team-orders: 52428800 }
+```
+
 ### Organization profile
 
 The per-organization plug-in. It sets a default level and rules that raise it.

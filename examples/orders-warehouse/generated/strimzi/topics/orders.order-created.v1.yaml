@@ -8,6 +8,8 @@ metadata:
     strimzi.io/cluster: my-cluster
     castle.io/owner: team-orders
     castle.io/classification: internal
+  annotations:
+    castle.io/peak-bytes-per-second: '614400'
 spec:
   partitions: 12
   replicas: 3

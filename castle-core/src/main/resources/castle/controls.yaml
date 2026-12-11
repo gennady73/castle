@@ -34,6 +34,13 @@ controls:
     when: request
     description: The peak write load on each topic (messagesPerSecond x avgMessageBytes x peakFactor) is within the profile's per-topic budget.
 
+  - id: team-throughput-budget
+    intent: shared-capacity
+    level: 0
+    by: machine
+    when: request
+    description: The owner team's total peak write load over all its topics stays within its budget.
+
   - id: owner-exists
     intent: ownership
     level: 1
