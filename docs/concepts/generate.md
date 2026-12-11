@@ -47,7 +47,17 @@ profile:
       defaults: { partitions: 3, replicas: 3 }
       # ownerLabel: castle.io/owner
       # classificationLabel: castle.io/classification
+      # quotas: { environments: [test, prod], headroom: 1.5 }   # off unless set; true = every environment
 ```
+
+### Quotas
+
+With `quotas` set, each `KafkaUser` gets `spec.quotas` from the rates the model declares:
+`producerByteRate` is the sum over the principal's `send` operations, and `consumerByteRate` the
+sum over its `receive` operations, of messagesPerSecond x avgMessageBytes x peakFactor (default 1),
+times `headroom` (default 1.5, at least 1). Strimzi enforces a quota by throttling the client, so a
+side with any operation missing those rates gets no quota, and the generated file says which
+operation. Turn quotas on in test first and watch for throttling before prod.
 
 ## Example
 

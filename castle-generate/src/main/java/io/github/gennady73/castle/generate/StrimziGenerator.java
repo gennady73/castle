@@ -30,7 +30,10 @@ import org.snakeyaml.engine.v2.common.FlowStyle;
  * <li>{@code authentication}: KafkaUser authentication type, default {@code tls};</li>
  * <li>{@code defaults.partitions}, {@code defaults.replicas}: used when the model sets none;</li>
  * <li>{@code ownerLabel}, {@code classificationLabel}: default {@code castle.io/owner} and
- * {@code castle.io/classification}, the labels {@code castle catalog build} reads.</li>
+ * {@code castle.io/classification}, the labels {@code castle catalog build} reads;</li>
+ * <li>{@code quotas}: off unless set. {@code true}, or {@code {environments: [test, prod],
+ * headroom: 1.5}}, sets {@code spec.quotas} on each {@code KafkaUser} from the rates the model
+ * declares (see {@link Quotas}).</li>
  * </ul>
  */
 public final class StrimziGenerator implements Generator {
@@ -57,6 +60,7 @@ public final class StrimziGenerator implements Generator {
         String ownerLabel = Optional.ofNullable(str(s, "ownerLabel")).orElse("castle.io/owner");
         String classificationLabel = Optional.ofNullable(str(s, "classificationLabel")).orElse("castle.io/classification");
 
+        Quotas quotas = Quotas.from(s.get("quotas"));
         CastleModel model = in.model();
         String owner = model.info().owner();
         List<GeneratedFile> files = new ArrayList<>();
@@ -136,9 +140,19 @@ public final class StrimziGenerator implements Generator {
             authorization.put("type", "simple");
             authorization.put("acls", acls);
             spec.put("authorization", authorization);
+            String note = "";
+            if (quotas.applies(model.info().environment())) {
+                Quotas.Result q = quotas.forPrincipal(model, principal);
+                if (!q.values().isEmpty()) {
+                    spec.put("quotas", q.values());
+                }
+                note = q.notes().stream().map(n -> "# " + n + "\n").reduce("", String::concat);
+            }
             String name = resourceName(principal);
+            String content = yaml(resource(apiVersion, "KafkaUser", name, namespace, labels, spec));
+            int afterHeader = content.indexOf('\n') + 1;
             files.add(new GeneratedFile("users/" + name + ".yaml",
-                    yaml(resource(apiVersion, "KafkaUser", name, namespace, labels, spec))));
+                    content.substring(0, afterHeader) + note + content.substring(afterHeader)));
         });
         return files;
     }
