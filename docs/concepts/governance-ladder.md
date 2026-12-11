@@ -143,7 +143,21 @@ controls proposal added `replication-floor`, `principal-declared`, `group-naming
 registry, see [running in CI](../running-in-ci.md#schema-compatibility)). Both fail from level 3
 when their data is missing, and add a notice below it. `schema-compatible` is marked `early` in the catalogue: it
 also runs below level 2 when CI reaches a registry, since an incompatible schema fails the
-deployment at any level.
+deployment at any level. Phase C moved `classification-declared`
+from level 4 to level 2: classification drives the `raise_if` rules and the limits below, so a
+topic without one would silently get the general limits and stay below level 4. In dev any
+allowed value passes.
+
+Limits can be tightened per classification. For each limit, a topic gets the tighter of the
+general value and its classification's value (for `minReplicas`, the higher one):
+
+```yaml
+limits:
+  maxRetentionMs: 604800000          # 7 days for every topic
+  byClassification:
+    sensitive: { maxRetentionMs: 259200000 }                       # 3 days
+    secret:    { maxRetentionMs: 86400000, maxRetentionBytes: 1073741824 }
+```
 
 ### Organization profile
 

@@ -86,6 +86,13 @@ controls:
     # registration after the merge at any level, so the merge request is the place to see it.
     early: true
 
+  - id: classification-declared
+    intent: compliance
+    level: 2
+    by: machine
+    when: request
+    description: Every new topic declares a classification allowed by the profile.
+
   - id: owner-approves-access
     intent: access-control
     level: 3
@@ -99,13 +106,6 @@ controls:
     by: machine
     when: request
     description: Access is granted to exact names only, with no wildcard or parameter in a principal, group or topic.
-
-  - id: classification-declared
-    intent: compliance
-    level: 4
-    by: machine
-    when: request
-    description: Every new topic declares a classification allowed by the profile.
 
   - id: not-self-approved
     intent: separation-of-duties
