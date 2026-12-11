@@ -36,3 +36,4 @@ profile:
     registry:
       url: http://schema-registry.kafka.svc:8080/apis/ccompat/v7   # Confluent-compatible API (Apicurio shown)
       namespace: kafka
+      # runAsUser: 65532               # plain Kubernetes with Pod Security "restricted"; leave out on OpenShift

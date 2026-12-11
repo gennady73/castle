@@ -35,6 +35,36 @@ A team entry replaces the list it names for models owned by that team, and inher
 Everything else is literal. An unknown placeholder, such as `{principle}`, makes the profile fail
 to load, so a typo can't turn a rule off.
 
+## Shapes in detail
+
+`{name}` matches lowercase letters and digits, with single hyphens between words:
+`stock-reserved` and `orders2` pass, `StockReserved`, `stock_reserved`, `stock--reserved` and
+`stock.reserved` don't. Use two placeholders, such as `{name}.{name}`, for a name with a dot.
+`{version}` matches digits only, so write the `v` as literal text: `.v{version}` matches `.v1`.
+`*` takes any text, dots included, so `{prefix}*` accepts every name that starts with a prefix.
+
+A template must match the whole name. `{prefix}{name}` doesn't accept
+`warehouse.stock-reserved.v1`; add `.v{version}` or a second template.
+
+## Examples
+
+| Convention | Template | Passes |
+|---|---|---|
+| Team prefix, name, version | `{prefix}{name}.v{version}` | `warehouse.stock-reserved.v1` |
+| Environment first | `{environment}.{team}.{name}` | `prod.team-warehouse.stock-reserved` |
+| Groups per service and purpose | `{principal}.{name}` | `warehouse-service.replay` |
+| One shared group per team | `{team}-consumers` | `team-warehouse-consumers` |
+
+Where an organization is moving from one convention to another, list both: a name passes when it
+matches either, and the old template can be removed once no model uses it.
+
+## Leaving parts out
+
+Each key falls back on its own. A profile with only `naming.topic` keeps the default group rule,
+and one with only `naming.group` keeps the default topic rule. Inside `teams`, an entry that sets
+only `group` keeps the organization's topic templates for that team, and the reverse. Team keys are
+the owner team ids used in `x-castle-owner` and the catalog.
+
 ## Defaults
 
 Without a `naming` section the rules are the ones Castle used before templates: topics
@@ -53,3 +83,20 @@ x topic-naming  ownership  FAIL
 
 Templates decide the shape of a name. `least-privilege-acls` (level 3) separately rejects
 wildcards and parameters in the names that become ACLs.
+
+## Upgrading from the prefix rule
+
+Before templates, the topic rule was the control `naming-prefix`. It is now `topic-naming`, and
+with no `naming` section it checks exactly what `naming-prefix` did. Two things change for an
+existing setup:
+
+- Anything that matches findings by control id, such as a CI filter or a dashboard, must use
+  `topic-naming`.
+- `group-naming` is new. Consumer groups were not checked before, and it applies from level 1,
+  the default level of the example profile. Without a `naming` section it accepts the
+  principal's name or `<principal>.<anything>`, so a model with a group such as
+  `billing-reader` for principal `warehouse-service` now fails. Rename the group, or add a
+  template that describes it.
+
+`topic-naming` checks only the topics the model owns. A topic it reads from another team is that
+team's to name, so a stricter template never reports it.

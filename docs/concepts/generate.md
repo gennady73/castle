@@ -98,9 +98,36 @@ profile:
       namespace: kafka
       # image: registry.access.redhat.com/ubi9/ubi-minimal:latest  # needs sh and curl
       # authSecret: registry-credentials                           # keys username, password
-      # runAsUser: 65532                                         # plain Kubernetes with Pod Security "restricted"; not on OpenShift
+      # runAsUser: 65532                                           # plain Kubernetes only, see "Pod security" below
       # argocdHook: false                                          # plain Job, without Argo CD annotations
 ```
+
+### Pod security
+
+The Job is written to pass the strictest built-in pod rules: no privilege escalation, all
+capabilities dropped, the `RuntimeDefault` seccomp profile, the schemas mounted read-only and
+`/tmp` as its only writable path. Whether it also needs a user ID depends on the cluster:
+
+| Cluster | `runAsUser` | Why |
+|---|---|---|
+| OpenShift (`restricted-v2` SCC) | leave it out | The SCC assigns a UID from the namespace's range. A fixed UID outside that range makes the pod fail admission. |
+| Kubernetes with Pod Security `restricted` | set it, for example `65532` | The default UBI image runs as root, and `restricted` requires `runAsNonRoot`. Setting `runAsUser` adds `runAsNonRoot: true` and the UID to the container. |
+| Kubernetes with `baseline` or no Pod Security | optional | |
+
+`runAsUser` must be a positive number; anything else fails `castle generate`. With your own
+`image`, use a UID that image can run as: the script needs only `sh`, `curl` and write access
+to `/tmp`.
+
+### Job exit codes
+
+| Exit code | Meaning | What the Job does |
+|---|---|---|
+| 0 | Every subject registered, or already registered | Completes |
+| 3 | The registry refused a schema (HTTP 4xx other than 408 and 429, such as 409 for an incompatible change) | Fails at once through its `podFailurePolicy`, without retries |
+| 1 | The registry was unreachable or answered 408, 429 or 5xx | Retried, up to two more pods (`backoffLimit: 2`) |
+
+The script writes everything to stdout, so `oc logs job/<name>` (or `kubectl logs`) shows the
+subject, curl's error and the registry's reason in order.
 
 The output for the example models is committed under
 [examples/orders-warehouse/generated/registry](../../examples/orders-warehouse/generated/registry).
