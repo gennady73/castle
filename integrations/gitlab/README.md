@@ -9,7 +9,9 @@ the API and decides with its own rules.
 1. **`castle-validate`** runs the official AsyncAPI CLI on the model, so the file is checked
    against the AsyncAPI spec itself (turn off with `CASTLE_ASYNCAPI_VALIDATE: "false"`; for
    air-gapped runners set `CASTLE_ASYNCAPI_IMAGE` to an image with the CLI and
-   `CASTLE_ASYNCAPI: asyncapi`).
+   `CASTLE_ASYNCAPI: asyncapi`). The job keeps npm's cache and its home directory under
+   `$CI_PROJECT_DIR/.castle-home`, so it also runs on OpenShift runners, which start jobs with a
+   random user ID and `HOME=/`.
 1. **`castle-check`** runs on every merge request pipeline. It checks the model, writes
    `castle/verdict.json`, and posts the Markdown report as a note on the merge request. Later
    runs update the same note.

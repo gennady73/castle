@@ -73,7 +73,14 @@ castle-validate:
   image: $CASTLE_ASYNCAPI_IMAGE
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL && $CASTLE_ASYNCAPI_VALIDATE == "true"
+  variables:
+    # OpenShift runners start the job with a random UID and HOME=/, where npx can't write its
+    # cache (EACCES on /.npm). Keep npm's cache and the CLI's home inside the build directory.
+    # HOME is set in the script, not as a job variable: as a variable it also applies to the
+    # runner's own git step, which then fails to lock $HOME/.gitconfig.
+    npm_config_cache: $CI_PROJECT_DIR/.castle-home/.npm
   script:
+    - export HOME="$CI_PROJECT_DIR/.castle-home" && mkdir -p "$HOME"
     - $CASTLE_ASYNCAPI config analytics --disable > /dev/null 2>&1 || true
     # Don't add --suppressAllWarnings: in CLI 6.3.1 it also hides errors and exits 0.
     - $CASTLE_ASYNCAPI validate "$CASTLE_MODEL"
