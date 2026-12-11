@@ -215,3 +215,15 @@ castle-catalog-refresh:
     CASTLE_CATALOG_REFRESH: "true"
   trigger:
     project: $CASTLE_CATALOG_PROJECT
+
+# access-recertified (level 5): from a schedule with CASTLE_RECERTIFY=true, one issue per owning
+# team lists the grants on its topics from the KafkaUser files in CASTLE_RECERTIFY_GITOPS
+# (comma-separated folders). A team gets a new issue when its period (profile recertify.days) has
+# passed since the last one was closed; an issue open longer is labelled castle-overdue. Report only.
+castle-recertify:
+  extends: .castle
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_RECERTIFY == "true" && $CASTLE_RECERTIFY_GITOPS
+  script:
+    - castle gitlab recertify --gitops "$CASTLE_RECERTIFY_GITOPS" --catalog "$CASTLE_CATALOG" --profile "$CASTLE_PROFILE"
