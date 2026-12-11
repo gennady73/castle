@@ -116,4 +116,23 @@ class RegistryGeneratorTest {
                 () -> GEN.generate(input(model, exampleSettings())));
         assertTrue(e.getMessage().contains("holds one schema"), e.getMessage());
     }
+
+    @Test
+    void aRefusalFailsTheJobWithoutRetries() throws Exception {
+        String job = GEN.generate(input(Files.readString(EX.resolve("orders-service.asyncapi.yaml")), exampleSettings()))
+                .get(1).content();
+        assertTrue(job.contains("action: FailJob"), job);
+        assertTrue(job.contains("containerName: register"), job);
+        assertFalse(job.contains("runAsNonRoot"), "OpenShift assigns the user unless runAsUser is set");
+    }
+
+    @Test
+    void runAsUserSetsANonRootUser() throws Exception {
+        Map<String, Object> settings = Map.of("url", "https://reg.example", "runAsUser", 65532);
+        String job = GEN.generate(input(Files.readString(EX.resolve("orders-service.asyncapi.yaml")), settings)).get(1).content();
+        assertTrue(job.contains("runAsNonRoot: true"), job);
+        assertTrue(job.contains("runAsUser: 65532"), job);
+        assertThrows(IllegalArgumentException.class, () -> GEN.generate(input(
+                Files.readString(EX.resolve("orders-service.asyncapi.yaml")), Map.of("url", "https://r", "runAsUser", 0))));
+    }
 }
