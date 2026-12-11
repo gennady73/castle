@@ -93,7 +93,7 @@ class PolicyEngineTest {
     @Test
     void newTopicOutsideTheOwnersPrefixFails() {
         Verdict v = check(Fixtures.warehouse().replace("warehouse.stock-reserved.v1", "stock-reserved"));
-        assertEquals(Verdict.Status.FAIL, control(v, "naming-prefix").orElseThrow().status());
+        assertEquals(Verdict.Status.FAIL, control(v, "topic-naming").orElseThrow().status());
     }
 
     @Test
@@ -178,7 +178,7 @@ class PolicyEngineTest {
         assertEquals(Verdict.Status.FAIL, owner.status());
         assertTrue(owner.findings().get(0).message().contains("exists but has no owner"), owner.findings().toString());
         // Reading it is not creating it: no prefix or purpose findings for that topic.
-        assertTrue(v.allFindings().stream().noneMatch(f -> f.message().contains("outside the owner's prefixes")),
+        assertTrue(v.allFindings().stream().noneMatch(f -> f.message().contains("does not follow the naming rule")),
                 v.allFindings().toString());
         assertTrue(v.allFindings().stream().noneMatch(f -> f.message().contains("'orders.order-created.v1' has no x-castle-purpose")),
                 v.allFindings().toString());
@@ -191,5 +191,177 @@ class PolicyEngineTest {
         assertEquals(Verdict.Status.FAIL, owner.status());
         assertTrue(owner.findings().get(0).message().contains("owned by 'kaas-sbx-a', which is not a team in the catalog"),
                 owner.findings().toString());
+    }
+
+    // ------------------------------------------------------------------ controls phase A
+
+    private static final String STOCK_BINDING = """
+                  kafka:
+                    partitions: 6
+            """;
+
+    private static String withStockBinding(String binding) {
+        return Fixtures.warehouse().replace(STOCK_BINDING, binding);
+    }
+
+    @Test
+    void phaseAControlsPassOnTheExamples() {
+        for (String model : List.of(Fixtures.warehouse(), Fixtures.orders())) {
+            Verdict v = check(model);
+            for (String id : List.of("replication-floor", "principal-declared", "group-naming", "least-privilege-acls")) {
+                assertEquals(Verdict.Status.PASS, control(v, id).orElseThrow().status(), id + " " + v.allFindings());
+            }
+        }
+    }
+
+    @Test
+    void replicasBelowTheFloorFail() {
+        String model = withStockBinding("""
+                  kafka:
+                    partitions: 6
+                    replicas: 2
+            """);
+        Verdict.ControlResult floor = control(check(model), "replication-floor").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, floor.status());
+        assertTrue(floor.findings().get(0).message().contains("below the minimum of 3"), floor.findings().toString());
+        int line = floor.findings().get(0).range().startLine();
+        assertTrue(model.lines().toList().get(line - 1).contains("replicas: 2"));
+    }
+
+    @Test
+    void minInsyncReplicasMustStayBelowReplicas() {
+        String model = withStockBinding("""
+                  kafka:
+                    partitions: 6
+                    replicas: 3
+                    topicConfiguration:
+                      min.insync.replicas: 3
+            """);
+        Verdict.ControlResult floor = control(check(model), "replication-floor").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, floor.status());
+        assertTrue(floor.findings().get(0).message().contains("must be below replicas (3)"), floor.findings().toString());
+
+        String ok = model.replace("min.insync.replicas: 3", "min.insync.replicas: 2");
+        assertEquals(Verdict.Status.PASS, control(check(ok), "replication-floor").orElseThrow().status());
+    }
+
+    @Test
+    void retentionBytesAndMessageSizeHaveLimits() {
+        String model = withStockBinding("""
+                  kafka:
+                    partitions: 6
+                    topicConfiguration:
+                      retention.bytes: 214748364800
+                      max.message.bytes: 10485760
+            """);
+        Verdict.ControlResult cap = control(check(model), "capacity-limits").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, cap.status());
+        assertEquals(2, cap.findings().size(), cap.findings().toString());
+        assertTrue(cap.findings().get(0).message().startsWith("retention.bytes"));
+        assertTrue(cap.findings().get(1).message().startsWith("max.message.bytes"));
+    }
+
+    @Test
+    void operationWithoutPrincipalFailsAtLevelOne() {
+        String model = Fixtures.warehouse().replace("""
+                    x-castle-rates:
+                      messagesPerSecond: 150
+                    x-castle-access:
+                      principal: warehouse-service
+                """, """
+                    x-castle-rates:
+                      messagesPerSecond: 150
+                """);
+        Verdict.ControlResult p = control(check(model), "principal-declared").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, p.status());
+        assertTrue(p.findings().get(0).message().contains("'publishStockReserved'"), p.findings().toString());
+    }
+
+    @Test
+    void consumerGroupMustBelongToItsPrincipal() {
+        String model = Fixtures.warehouse().replace("      principal: warehouse-service\n  publishStockReserved:",
+                "      principal: warehouse-service\n      group: billing-reader\n  publishStockReserved:");
+        Verdict.ControlResult g = control(check(model), "group-naming").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, g.status());
+        int line = g.findings().get(0).range().startLine();
+        assertTrue(model.lines().toList().get(line - 1).contains("group: billing-reader"));
+
+        String ok = model.replace("group: billing-reader", "group: warehouse-service.reservations");
+        assertEquals(Verdict.Status.PASS, control(check(ok), "group-naming").orElseThrow().status());
+    }
+
+    @Test
+    void wildcardGroupFailsLeastPrivilegeAtLevelThree() {
+        String model = Fixtures.warehouse().replace("      principal: warehouse-service\n  publishStockReserved:",
+                "      principal: warehouse-service\n      group: warehouse-service.*\n  publishStockReserved:");
+        Verdict v = check(model);
+        assertEquals(Verdict.Status.FAIL, control(v, "least-privilege-acls").orElseThrow().status());
+        // A loose template such as '{principal}.*' would let it through; least privilege still catches it.
+        Verdict loose = checkWith("  naming:\n    group: \"{principal}.*\"\n", model);
+        assertEquals(Verdict.Status.PASS, control(loose, "group-naming").orElseThrow().status());
+        assertEquals(Verdict.Status.FAIL, control(loose, "least-privilege-acls").orElseThrow().status());
+
+        String dev = model.replace("x-castle-environment: prod", "x-castle-environment: dev");
+        assertTrue(control(check(dev), "least-privilege-acls").isEmpty(), "least privilege is a level 3 control");
+    }
+
+    @Test
+    void parameterizedAddressFailsLeastPrivilege() {
+        String model = Fixtures.warehouse().replace("warehouse.stock-reserved.v1", "warehouse.stock-reserved.{region}");
+        Verdict.ControlResult lp = control(check(model), "least-privilege-acls").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, lp.status());
+        assertTrue(lp.findings().get(0).message().contains("one exact topic"), lp.findings().toString());
+    }
+
+    // ------------------------------------------------------------------ naming templates
+
+    private Verdict checkWith(String naming, String model) {
+        Profile p = Profile.fromYaml(Fixtures.read("profile.yaml") + naming);
+        return castle.check("model.yaml", model, p, catalog);
+    }
+
+    private static String withGroup(String group) {
+        return Fixtures.warehouse().replace("      principal: warehouse-service\n  publishStockReserved:",
+                "      principal: warehouse-service\n      group: " + group + "\n  publishStockReserved:");
+    }
+
+    @Test
+    void topicNamingTemplateFromTheProfile() {
+        String naming = """
+                  naming:
+                    topic: "{prefix}{name}.v{version}"
+                """;
+        assertEquals(Verdict.Status.PASS, control(checkWith(naming, Fixtures.warehouse()), "topic-naming")
+                .orElseThrow().status());
+        Verdict v = checkWith(naming, Fixtures.warehouse().replace("warehouse.stock-reserved.v1",
+                "warehouse.StockReserved"));
+        Verdict.ControlResult t = control(v, "topic-naming").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, t.status());
+        assertTrue(t.findings().get(0).message().contains("'{prefix}{name}.v{version}' (prefix: warehouse.)"),
+                t.findings().toString());
+    }
+
+    @Test
+    void groupNamingTemplateWithATeamOverride() {
+        String naming = """
+                  naming:
+                    group: "{team}.{principal}.{name}"
+                    teams:
+                      team-orders:
+                        group: "{principal}"
+                """;
+        assertEquals(Verdict.Status.PASS, control(checkWith(naming, withGroup("team-warehouse.warehouse-service.reservations")),
+                "group-naming").orElseThrow().status());
+        Verdict.ControlResult g = control(checkWith(naming, withGroup("warehouse-service")), "group-naming").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, g.status());
+        assertTrue(g.findings().get(0).message().contains("principal: warehouse-service, team: team-warehouse"),
+                g.findings().toString());
+    }
+
+    @Test
+    void unknownPlaceholderFailsWhenTheProfileLoads() {
+        IllegalArgumentException e = org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> Profile.fromYaml(Fixtures.read("profile.yaml") + "  naming:\n    group: \"{principle}\"\n"));
+        assertTrue(e.getMessage().contains("Unknown placeholder {principle}"), e.getMessage());
     }
 }

@@ -17,7 +17,8 @@ public record Profile(
         List<String> classifications,
         List<String> securityReviewClassifications,
         List<String> environments,
-        Map<String, String> roles) {
+        Map<String, String> roles,
+        Naming naming) {
 
     /** Raises the level to {@code level} when every condition in {@code when} matches. */
     public record RaiseRule(Map<String, String> when, int level) {
@@ -33,18 +34,74 @@ public record Profile(
         }
     }
 
-    public record Limits(Long maxPartitions, Long maxRetentionMs, Long maxReplicas) {
+    /**
+     * Topic limits for new topics. Each one is optional: {@code null} means no limit.
+     *
+     * @param minReplicas the replication floor; {@code min.insync.replicas} must also stay below
+     *        the replica count so one broker can be down without stopping writes
+     */
+    public record Limits(Long maxPartitions, Long maxRetentionMs, Long maxReplicas, Long minReplicas,
+            Long maxRetentionBytes, Long maxMessageBytes) {
+
+        public static final Limits NONE = new Limits(null, null, null, null, null, null);
+    }
+
+    /**
+     * Naming rules as templates (see {@link NamingTemplate}). A name passes when it matches any
+     * one template in its list. {@code teams} replaces the lists for one owner team, so a large
+     * team can keep its own convention.
+     */
+    public record Naming(List<NamingTemplate> topic, List<NamingTemplate> group, Map<String, Naming> teams) {
+
+        /** The rules Castle used before templates: a team prefix, and the principal's own groups. */
+        public static final Naming DEFAULT = new Naming(
+                List.of(NamingTemplate.of("{prefix}*")),
+                List.of(NamingTemplate.of("{principal}"), NamingTemplate.of("{principal}.*")),
+                Map.of());
+
+        public List<NamingTemplate> topicFor(String team) {
+            Naming t = team == null ? null : teams.get(team);
+            return t != null && t.topic() != null ? t.topic() : topic;
+        }
+
+        public List<NamingTemplate> groupFor(String team) {
+            Naming t = team == null ? null : teams.get(team);
+            return t != null && t.group() != null ? t.group() : group;
+        }
+
+        static Naming parse(Object raw, Naming fallback) {
+            if (!(raw instanceof Map<?, ?> m)) {
+                return fallback;
+            }
+            Map<String, Naming> teams = new LinkedHashMap<>();
+            if (m.get("teams") instanceof Map<?, ?> t) {
+                t.forEach((k, v) -> teams.put(String.valueOf(k), parse(v, new Naming(null, null, Map.of()))));
+            }
+            return new Naming(templates(m.get("topic"), fallback.topic()), templates(m.get("group"), fallback.group()),
+                    Map.copyOf(teams));
+        }
+
+        private static List<NamingTemplate> templates(Object o, List<NamingTemplate> fallback) {
+            if (o instanceof String s) {
+                return List.of(NamingTemplate.of(s));
+            }
+            if (o instanceof List<?> l) {
+                return l.stream().map(v -> NamingTemplate.of(String.valueOf(v))).toList();
+            }
+            return fallback;
+        }
     }
 
     /** Role value meaning "the team that owns the topic in question". */
     public static final String OWNER_TEAM = "owner-team";
 
     public static Profile defaults() {
-        return new Profile(1, List.of(), new Limits(null, null, null),
+        return new Profile(1, List.of(), Limits.NONE,
                 List.of("public", "internal", "sensitive", "secret"),
                 List.of("sensitive", "secret"),
                 List.of("dev", "test", "prod"),
-                Map.of("human:data-owner", OWNER_TEAM));
+                Map.of("human:data-owner", OWNER_TEAM),
+                Naming.DEFAULT);
     }
 
     /** Team id behind a role such as {@code human:security}, or {@link #OWNER_TEAM}. */
@@ -101,7 +158,8 @@ public record Profile(
         Limits limits = d.limits();
         if (m.get("limits") instanceof Map<?, ?> l) {
             limits = new Limits(longOrNull(l.get("maxPartitions")), longOrNull(l.get("maxRetentionMs")),
-                    longOrNull(l.get("maxReplicas")));
+                    longOrNull(l.get("maxReplicas")), longOrNull(l.get("minReplicas")),
+                    longOrNull(l.get("maxRetentionBytes")), longOrNull(l.get("maxMessageBytes")));
         }
         Map<String, String> roles = new LinkedHashMap<>(d.roles());
         if (m.get("roles") instanceof Map<?, ?> r) {
@@ -111,7 +169,8 @@ public record Profile(
                 stringList(m.get("classifications"), d.classifications()),
                 stringList(m.get("securityReviewClassifications"), d.securityReviewClassifications()),
                 stringList(m.get("environments"), d.environments()),
-                Map.copyOf(roles));
+                Map.copyOf(roles),
+                Naming.parse(m.get("naming"), d.naming()));
     }
 
     private static Long longOrNull(Object o) {

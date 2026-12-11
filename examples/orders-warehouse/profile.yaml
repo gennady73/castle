@@ -12,9 +12,18 @@ profile:
     maxPartitions: 24
     maxRetentionMs: 2592000000   # 30 days
     maxReplicas: 3
+    minReplicas: 3                # replication floor; min.insync.replicas must stay below replicas
+    maxRetentionBytes: 107374182400   # 100 GiB per partition
+    maxMessageBytes: 1048576          # 1 MiB
   classifications: [public, internal, sensitive, secret]
   securityReviewClassifications: [sensitive, secret]
   environments: [dev, test, prod]
+  naming:                         # templates; a name passes when it matches any one (docs/concepts/naming.md)
+    topic: "{prefix}{name}.v{version}"     # e.g. warehouse.stock-reserved.v1
+    group: ["{principal}", "{principal}.{name}"]
+    # teams:                        # a team that keeps its own convention
+    #   team-payments:
+    #     group: "payments.{principal}.{name}"
   roles:
     human:data-owner: owner-team          # the team that owns the topic in question
     human:security: team:security-reviewers

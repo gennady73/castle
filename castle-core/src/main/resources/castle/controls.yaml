@@ -18,7 +18,14 @@ controls:
     level: 0
     by: machine
     when: request
-    description: Partitions, retention and replicas of new topics are within the profile limits.
+    description: Partitions, retention (time and bytes), replicas and message size of new topics are within the profile limits.
+
+  - id: replication-floor
+    intent: shared-capacity
+    level: 0
+    by: machine
+    when: request
+    description: New topics have at least the profile's minimum replicas, and min.insync.replicas below replicas.
 
   - id: owner-exists
     intent: ownership
@@ -27,12 +34,26 @@ controls:
     when: request
     description: The model names an owner team that exists in the catalog.
 
-  - id: naming-prefix
+  - id: topic-naming
     intent: ownership
     level: 1
     by: machine
     when: request
-    description: New topics are named under one of the owner team's prefixes.
+    description: New topics follow the profile's topic naming template (default '{prefix}*', a prefix of the owner team).
+
+  - id: principal-declared
+    intent: access-control
+    level: 1
+    by: machine
+    when: request
+    description: Every operation names the principal (service account) that runs it.
+
+  - id: group-naming
+    intent: ownership
+    level: 1
+    by: machine
+    when: request
+    description: Consumer groups follow the profile's group naming template (default '{principal}' or '{principal}.*').
 
   - id: request-recorded
     intent: traceability
@@ -54,6 +75,13 @@ controls:
     by: human:data-owner
     when: request
     description: Reading or writing another team's topic needs that team's approval.
+
+  - id: least-privilege-acls
+    intent: access-control
+    level: 3
+    by: machine
+    when: request
+    description: Access is granted to exact names only, with no wildcard or parameter in a principal, group or topic.
 
   - id: classification-declared
     intent: compliance

@@ -133,12 +133,16 @@ public final class PolicyEngine {
         switch (control.id()) {
             case "capacity-limits" -> capacityLimits(ctx, out);
             case "owner-exists" -> ownerExists(ctx, out);
-            case "naming-prefix" -> namingPrefix(ctx, out);
+            case "topic-naming" -> topicNaming(ctx, out);
             case "request-recorded" -> {
                 return ctx.model.hash();
             }
             case "purpose-and-schema" -> purposeAndSchema(ctx, out);
             case "classification-declared" -> classificationDeclared(ctx, out);
+            case "replication-floor" -> replicationFloor(ctx, out);
+            case "principal-declared" -> principalDeclared(ctx, out);
+            case "group-naming" -> groupNaming(ctx, out);
+            case "least-privilege-acls" -> leastPrivilegeAcls(ctx, out);
             default -> out.add(new Finding("Castle has no implementation for machine control '" + control.id() + "'",
                     "", ctx.doc.rangeOf("")));
         }
@@ -151,7 +155,134 @@ public final class PolicyEngine {
             limit(ctx, out, ch, "partitions", limits.maxPartitions(), "partitions");
             limit(ctx, out, ch, "retention.ms", limits.maxRetentionMs(), "retention.ms");
             limit(ctx, out, ch, "replicas", limits.maxReplicas(), "replicas");
+            limit(ctx, out, ch, "retention.bytes", limits.maxRetentionBytes(), "retention.bytes");
+            limit(ctx, out, ch, "max.message.bytes", limits.maxMessageBytes(), "max.message.bytes");
         }
+    }
+
+    /**
+     * New topics keep enough copies: {@code replicas} is at least the profile's
+     * {@code minReplicas}, and {@code min.insync.replicas} is below {@code replicas}, so writes
+     * continue while one broker is down. Settings the model leaves out come from the
+     * platform defaults and are not checked here.
+     */
+    private static void replicationFloor(Context ctx, List<Finding> out) {
+        Long min = ctx.profile.limits().minReplicas();
+        for (CastleModel.Channel ch : ctx.ownedChannels()) {
+            Object replicas = ch.topicSettings().get("replicas");
+            Object insync = ch.topicSettings().get("min.insync.replicas");
+            Long r = asLong(replicas);
+            if (replicas != null && r == null) {
+                String at = ch.settingPointers().get("replicas");
+                out.add(new Finding("replicas on '" + ch.address() + "' must be a number", at, ctx.doc.rangeOf(at)));
+                continue;
+            }
+            if (min != null && r != null && r < min) {
+                String at = ch.settingPointers().get("replicas");
+                out.add(new Finding("replicas " + r + " on '" + ch.address() + "' is below the minimum of " + min,
+                        at, ctx.doc.rangeOf(at)));
+            }
+            Long isr = asLong(insync);
+            if (r != null && isr != null && isr >= r) {
+                String at = ch.settingPointers().get("min.insync.replicas");
+                out.add(new Finding("min.insync.replicas " + isr + " on '" + ch.address() + "' must be below replicas ("
+                        + r + "), or writes stop whenever one broker is down", at, ctx.doc.rangeOf(at)));
+            }
+        }
+    }
+
+    private static Long asLong(Object v) {
+        if (v instanceof Number n) {
+            return n.longValue();
+        }
+        if (v instanceof String s) {
+            try {
+                return Long.parseLong(s.trim());
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /** Every operation names the principal that will run it, so access can be granted to someone. */
+    private static void principalDeclared(Context ctx, List<Finding> out) {
+        for (CastleModel.Operation op : ctx.model.operations()) {
+            if (op.principal() == null || op.principal().isBlank()) {
+                out.add(new Finding("Operation '" + op.id() + "' has no x-castle-access.principal: name the "
+                        + "service account that runs it", op.pointer(), ctx.doc.rangeOf(op.pointer())));
+            }
+        }
+    }
+
+    /**
+     * Consumer groups follow the profile's group naming templates; by default {@code {principal}}
+     * or {@code {principal}.*}, so a group belongs to the principal that uses it. The group comes
+     * from {@code x-castle-access.group} and defaults to the principal, as in the generated ACLs.
+     */
+    private static void groupNaming(Context ctx, List<Finding> out) {
+        String owner = ctx.model.info().owner();
+        Catalog.Team team = Optional.ofNullable(owner).flatMap(ctx.catalog::team).orElse(null);
+        List<NamingTemplate> templates = ctx.profile.naming().groupFor(owner);
+        for (CastleModel.Operation op : ctx.model.operations()) {
+            String principal = op.principal();
+            if (!op.isReceive() || principal == null || principal.isBlank()) {
+                continue; // principal-declared reports a missing principal
+            }
+            String group = groupOf(ctx, op);
+            Map<String, List<String>> values = namingValues(ctx, team, principal);
+            if (templates.stream().noneMatch(t -> t.matches(group, values))) {
+                String pointer = groupPointer(op);
+                out.add(new Finding("Consumer group '" + group + "' of operation '" + op.id()
+                        + "' does not follow the naming rule " + describe(templates, values),
+                        pointer, ctx.doc.rangeOf(pointer)));
+            }
+        }
+    }
+
+    /**
+     * Access is granted to exact names only: no wildcard or parameter in a principal, a consumer
+     * group, or the address of a channel an operation uses, since each would become a broad ACL.
+     */
+    private static void leastPrivilegeAcls(Context ctx, List<Finding> out) {
+        for (CastleModel.Operation op : ctx.model.operations()) {
+            String accessPointer = Pointers.child(op.pointer(), Extensions.ACCESS);
+            if (op.principal() != null && broad(op.principal())) {
+                String at = Pointers.child(accessPointer, "principal");
+                out.add(new Finding("Principal '" + op.principal() + "' of operation '" + op.id()
+                        + "' must be an exact name, not a pattern", at, ctx.doc.rangeOf(at)));
+            }
+            if (op.isReceive() && op.principal() != null) {
+                String group = groupOf(ctx, op);
+                if (broad(group)) {
+                    String at = groupPointer(op);
+                    out.add(new Finding("Consumer group '" + group + "' of operation '" + op.id()
+                            + "' must be an exact name, not a pattern", at, ctx.doc.rangeOf(at)));
+                }
+            }
+            if (op.channelId() != null) {
+                ctx.model.channel(op.channelId()).filter(ch -> ch.address() != null && broad(ch.address()))
+                        .ifPresent(ch -> {
+                            String at = Pointers.child(ch.pointer(), "address");
+                            out.add(new Finding("Operation '" + op.id() + "' uses '" + ch.address()
+                                    + "': access is granted to one exact topic, not a pattern or parameter",
+                                    at, ctx.doc.rangeOf(at)));
+                        });
+            }
+        }
+    }
+
+    private static boolean broad(String name) {
+        return name.contains("*") || name.contains("{") || name.contains("?");
+    }
+
+    private static String groupPointer(CastleModel.Operation op) {
+        return Pointers.child(Pointers.child(op.pointer(), Extensions.ACCESS), "group");
+    }
+
+    private static String groupOf(Context ctx, CastleModel.Operation op) {
+        Object g = ctx.doc.at(groupPointer(op));
+        return g instanceof String s && !s.isBlank() ? s : op.principal();
     }
 
     private static void limit(Context ctx, List<Finding> out, CastleModel.Channel ch, String key,
@@ -200,22 +331,54 @@ public final class PolicyEngine {
         }
     }
 
-    private static void namingPrefix(Context ctx, List<Finding> out) {
-        Optional<Catalog.Team> team = Optional.ofNullable(ctx.model.info().owner()).flatMap(ctx.catalog::team);
-        if (team.isEmpty() || team.get().prefixes().isEmpty()) {
-            return; // owner-exists reports a missing owner; a team without prefixes has no naming rule
+    /**
+     * New topics follow the profile's topic naming templates; by default {@code {prefix}*}, one of
+     * the owner team's prefixes from the catalog.
+     */
+    private static void topicNaming(Context ctx, List<Finding> out) {
+        String owner = ctx.model.info().owner();
+        Optional<Catalog.Team> team = Optional.ofNullable(owner).flatMap(ctx.catalog::team);
+        if (team.isEmpty()) {
+            return; // owner-exists reports a missing or unknown owner
         }
+        List<NamingTemplate> templates = ctx.profile.naming().topicFor(owner);
+        if (team.get().prefixes().isEmpty() && templates.stream().allMatch(t -> t.uses().contains("prefix"))) {
+            return; // a team without prefixes has no prefix rule
+        }
+        Map<String, List<String>> values = namingValues(ctx, team.get(), null);
         for (CastleModel.Channel ch : ctx.ownedChannels()) {
-            if (ch.address() == null) {
+            if (ch.address() == null || templates.stream().anyMatch(t -> t.matches(ch.address(), values))) {
                 continue;
             }
-            boolean ok = team.get().prefixes().stream().anyMatch(ch.address()::startsWith);
-            if (!ok) {
-                String pointer = Pointers.child(ch.pointer(), "address");
-                out.add(new Finding("Topic '" + ch.address() + "' is outside the owner's prefixes "
-                        + team.get().prefixes(), pointer, ctx.doc.rangeOf(pointer)));
-            }
+            String pointer = Pointers.child(ch.pointer(), "address");
+            out.add(new Finding("Topic '" + ch.address() + "' does not follow the naming rule "
+                    + describe(templates, values), pointer, ctx.doc.rangeOf(pointer)));
         }
+    }
+
+    private static Map<String, List<String>> namingValues(Context ctx, Catalog.Team team, String principal) {
+        Map<String, List<String>> values = new java.util.HashMap<>();
+        values.put("team", ctx.model.info().owner() == null ? List.of() : List.of(ctx.model.info().owner()));
+        values.put("prefix", team == null ? List.of() : team.prefixes());
+        values.put("environment", ctx.model.info().environment() == null ? List.of()
+                : List.of(ctx.model.info().environment()));
+        values.put("principal", principal == null ? List.of() : List.of(principal));
+        return values;
+    }
+
+    /** {@code '{prefix}*' (prefix: warehouse.)}: the templates, and the values they were filled with. */
+    private static String describe(List<NamingTemplate> templates, Map<String, List<String>> values) {
+        Set<String> used = new java.util.TreeSet<>();
+        templates.forEach(t -> used.addAll(t.uses()));
+        StringBuilder sb = new StringBuilder();
+        sb.append(templates.stream().map(t -> "'" + t + "'").collect(java.util.stream.Collectors.joining(" or ")));
+        if (!used.isEmpty()) {
+            sb.append(" (");
+            sb.append(used.stream().map(u -> u + ": " + String.join(" | ", values.getOrDefault(u, List.of())))
+                    .collect(java.util.stream.Collectors.joining(", ")));
+            sb.append(')');
+        }
+        return sb.toString();
     }
 
     private static void purposeAndSchema(Context ctx, List<Finding> out) {
