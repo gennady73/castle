@@ -20,7 +20,7 @@ import picocli.CommandLine.Spec;
                 "CI_API_V4_URL, CI_PROJECT_ID, CI_MERGE_REQUEST_IID. The token is read from the",
                 "variable named by --token-env (default CASTLE_GITLAB_TOKEN); it needs the api scope."},
         subcommands = {GitLabCommand.Gate.class, GitLabCommand.Note.class, GitLabCommand.Sweep.class,
-                GitLabCommand.Commit.class, GitLabCommand.Recertify.class})
+                GitLabCommand.Commit.class, GitLabCommand.Recertify.class, GitLabCommand.Issue.class})
 final class GitLabCommand implements Runnable {
 
     static final String WAITING_HINT =
@@ -213,6 +213,55 @@ final class GitLabCommand implements Runnable {
                     .run(reviews, java.time.Instant.now(), dryRun);
             PrintWriter w = spec.commandLine().getOut();
             lines.forEach(w::println);
+            w.flush();
+            return CastleCli.EXIT_PASS;
+        }
+    }
+
+    @Command(name = "issue", mixinStandardHelpOptions = true,
+            description = {"Keep one open issue per report, such as a castle scan report: the report's first line",
+                    "(its marker) finds the open issue to update; otherwise a new issue is opened.",
+                    "A report with nothing to fix (--clean-if) updates an open issue but opens none."})
+    static final class Issue implements Callable<Integer> {
+        @Mixin
+        Connection connection;
+
+        @Option(names = "--file", required = true, description = "Markdown report; its first line is the marker.")
+        Path file;
+
+        @Option(names = "--title", required = true, description = "Title for a new issue.")
+        String title;
+
+        @Option(names = "--label", required = true, description = "Label of Castle's issues of this kind.")
+        String label;
+
+        @Option(names = "--clean-if", description = "Text that marks a report with nothing to fix.")
+        String cleanIf;
+
+        @Spec
+        CommandSpec spec;
+
+        @Override
+        public Integer call() throws Exception {
+            String body = Inputs.read(file);
+            String marker = body.lines().findFirst().orElse("");
+            var api = connection.api();
+            var open = api.issues(label).stream()
+                    .filter(i -> "opened".equals(i.state()) && i.description().contains(marker)).findFirst();
+            PrintWriter w = spec.commandLine().getOut();
+            boolean clean = cleanIf != null && body.contains(cleanIf);
+            if (open.isPresent()) {
+                if (!open.get().description().equals(body)) {
+                    api.updateIssueDescription(open.get().iid(), body);
+                    w.println("updated #" + open.get().iid());
+                } else {
+                    w.println("unchanged #" + open.get().iid());
+                }
+            } else if (clean) {
+                w.println("nothing to report");
+            } else {
+                w.println("opened #" + api.createIssue(title, body, List.of(label)));
+            }
             w.flush();
             return CastleCli.EXIT_PASS;
         }

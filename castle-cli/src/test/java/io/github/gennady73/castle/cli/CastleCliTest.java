@@ -366,4 +366,57 @@ class CastleCliTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void scanReportsDriftAndUnusedTopicsFromAFakeCluster() throws Exception {
+        var fake = new io.github.gennady73.castle.discover.ClusterView() {
+            @Override
+            public java.util.List<TopicInfo> topics() {
+                return java.util.List.of(new TopicInfo("orders.order-created.v1", 12, 3, java.util.Map.of()),
+                        new TopicInfo("warehouse.stock-reserved.v1", 6, 3, java.util.Map.of()),
+                        new TopicInfo("adhoc.test", 1, 1, java.util.Map.of()),
+                        new TopicInfo("__consumer_offsets", 50, 3, java.util.Map.of()));
+            }
+
+            @Override
+            public java.util.List<AclInfo> acls() {
+                return java.util.List.of(new AclInfo("User:CN=orders-service", "TOPIC", "LITERAL", "orders.order-created.v1",
+                        "WRITE", "ALLOW"), new AclInfo("User:stranger", "TOPIC", "LITERAL", "orders.order-created.v1", "READ", "ALLOW"));
+            }
+
+            @Override
+            public java.util.Map<String, java.time.Instant> lastWrites(java.util.List<String> topics) {
+                return java.util.Map.of("orders.order-created.v1", java.time.Instant.parse("2027-02-27T00:00:00Z"));
+            }
+
+            @Override
+            public java.util.Set<String> consumedTopics() {
+                return java.util.Set.of();
+            }
+
+            @Override
+            public java.util.List<String> warnings() {
+                return java.util.List.of();
+            }
+        };
+        var previous = DiscoverCommand.clusterFactory;
+        DiscoverCommand.clusterFactory = p -> fake;
+        ScanCommand.Unused.now = java.time.Instant.parse("2027-03-01T00:00:00Z");
+        try {
+            String gitops = ex("generated/strimzi");
+            assertEquals(CastleCli.EXIT_PASS, run("scan", "drift", "--bootstrap", "k:9092", "--gitops", gitops, "--name", "dev"));
+            String o = out.toString();
+            assertTrue(o.contains("- `adhoc.test`") && !o.contains("__consumer_offsets"), o);
+            assertTrue(o.contains("`User:stranger`: READ on topic `orders.order-created.v1`"), o);
+            assertTrue(!o.contains("orders-service`: WRITE"), o);
+
+            assertEquals(CastleCli.EXIT_PASS, run("scan", "unused", "--bootstrap", "k:9092", "--gitops", gitops, "--name", "dev"));
+            o = out.toString();
+            assertTrue(o.contains("| `warehouse.stock-reserved.v1` | team-warehouse | never | 30 days |"), o);
+            assertTrue(!o.contains("| `orders.order-created.v1`"), o);
+        } finally {
+            DiscoverCommand.clusterFactory = previous;
+            ScanCommand.Unused.now = null;
+        }
+    }
 }

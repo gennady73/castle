@@ -220,6 +220,11 @@ public class GitLabApi {
                 .path("iid").asLong();
     }
 
+    public void updateIssueDescription(long iid, String description) throws IOException, InterruptedException {
+        String json = JSON.writeValueAsString(Map.of("description", description));
+        send(jsonRequest(p("/issues/" + iid)).method("PUT", HttpRequest.BodyPublishers.ofString(json)));
+    }
+
     public void addIssueLabels(long iid, List<String> labels) throws IOException, InterruptedException {
         String json = JSON.writeValueAsString(Map.of("add_labels", String.join(",", labels)));
         send(jsonRequest(p("/issues/" + iid)).method("PUT", HttpRequest.BodyPublishers.ofString(json)));

@@ -188,6 +188,10 @@ recertify:
   byClassification: { secret: 30 }
 ```
 
+`no-drift` (level 5) and `unused-resources` (dev and test) are scheduled scans, `castle scan drift`
+and `castle scan unused`. They compare the cluster, read through the Kafka Admin API, with the
+GitOps folders, and only report. See [GitLab](../../integrations/gitlab/README.md#drift-and-unused-topics).
+
 ### Organization profile
 
 The per-organization plug-in. It sets a default level and rules that raise it.

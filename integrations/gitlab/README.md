@@ -99,6 +99,25 @@ team's period has passed since then. An issue open longer than the period is lab
 `castle-overdue`, with one note. Castle revokes nothing; removing a grant is a change to the model
 that requests it. Preview a round with `castle recertify` or `castle gitlab recertify --dry-run`.
 
+## Drift and unused topics
+
+Two scheduled scans read the cluster through the Kafka Admin API and change nothing on it. Turn
+them on with a schedule that sets `CASTLE_SCAN=true`, `CASTLE_KAFKA_BOOTSTRAP`,
+`CASTLE_SCAN_GITOPS` (the GitOps folders of that cluster), and `CASTLE_KAFKA_CONFIG`, a File-type
+variable with the admin client's security properties. A principal with read-only rights is enough:
+Describe on topics and groups, DescribeConfigs, and Describe on the cluster to list ACLs.
+
+- `castle-no-drift` (level 5) lists topics and ALLOW ACLs on the cluster that no `KafkaTopic` or
+  `KafkaUser` in Git declares. Argo CD already reports managed resources that drifted; this finds
+  what was created around it.
+- `castle-unused` (set `CASTLE_SCAN_UNUSED=true`, for dev and test) lists topics with no write for
+  `CASTLE_UNUSED_DAYS` (default 30) and no active consumer, which `CASTLE_PROD_CATALOG` doesn't
+  have. A channel used rarely by design sets `x-castle-activity: { expectedEvery: P1Y }`. It is a
+  warning only; cleanup is a merge request that removes the channel.
+
+Each keeps one issue up to date (labels `castle-no-drift`, `castle-unused`), and opens none while
+there is nothing to report.
+
 ## What approvers see
 
 - Castle updates two notes on the merge request: the check report and the approvals state.
