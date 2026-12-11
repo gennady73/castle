@@ -45,6 +45,9 @@ import org.snakeyaml.engine.v2.common.ScalarStyle;
  * {@value #DEFAULT_IMAGE};</li>
  * <li>{@code authSecret}: a Secret with keys {@code username} and {@code password} for basic
  * authentication;</li>
+ * <li>{@code runAsUser}: a non-root UID for the Job, which also sets {@code runAsNonRoot}. Needed
+ * on Kubernetes with Pod Security "restricted"; leave it out on OpenShift, whose restricted SCC
+ * assigns one;</li>
  * <li>{@code argocdHook}: default true; the Job runs as an Argo CD Sync hook, recreated on each
  * sync, after the ConfigMap (sync wave -1).</li>
  * </ul>
@@ -55,7 +58,12 @@ public final class RegistryGenerator implements Generator {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** Posts every body in /schemas; --fail-with-body shows the registry's reason, such as an incompatible change. */
+    /**
+     * Posts every body in /schemas and prints the registry's answer. A refusal (HTTP 4xx other
+     * than 408 and 429, such as 409 for an incompatible change) exits 3, which the Job's pod
+     * failure policy treats as final: retrying cannot help. Other failures exit 1 and are retried.
+     * Everything goes to stdout, so the error and the registry's reason don't interleave.
+     */
     static final String SCRIPT = """
             set -eu
             cfg=/tmp/curl.cfg
@@ -66,10 +74,20 @@ public final class RegistryGenerator implements Generator {
             for f in /schemas/*.json; do
               subject=$(basename "$f" .json)
               echo "registering $subject"
-              curl -sS --fail-with-body -K "$cfg" -X POST \\
-                -H 'Content-Type: application/vnd.schemaregistry.v1+json' \\
-                --data-binary @"$f" "$CASTLE_REGISTRY_URL/subjects/$subject/versions"
+              if ! code=$(curl -sS -K "$cfg" -o /tmp/answer -w '%{http_code}' -X POST \\
+                  -H 'Content-Type: application/vnd.schemaregistry.v1+json' \\
+                  --data-binary @"$f" "$CASTLE_REGISTRY_URL/subjects/$subject/versions" 2>&1); then
+                echo "cannot reach the registry: $code"
+                exit 1
+              fi
+              cat /tmp/answer
               echo
+              case "$code" in
+                2??) ;;
+                408|429) echo "HTTP $code for $subject: will retry"; exit 1 ;;
+                4??) echo "HTTP $code for $subject: the registry refused it, retrying will not help"; exit 3 ;;
+                *) echo "HTTP $code for $subject: will retry"; exit 1 ;;
+              esac
             done
             """;
 
@@ -156,6 +174,16 @@ public final class RegistryGenerator implements Generator {
         securityContext.put("allowPrivilegeEscalation", false);
         securityContext.put("capabilities", m("drop", List.of("ALL")));
         securityContext.put("seccompProfile", m("type", "RuntimeDefault"));
+        Object runAsUser = s.get("runAsUser");
+        if (runAsUser != null) {
+            // Plain Kubernetes with Pod Security "restricted": the default image runs as root, so name a user.
+            // On OpenShift leave it out: the restricted SCC assigns a UID from the namespace range.
+            if (!(runAsUser instanceof Number n) || n.longValue() <= 0) {
+                throw new IllegalArgumentException("generators.registry.runAsUser must be a positive number");
+            }
+            securityContext.put("runAsNonRoot", true);
+            securityContext.put("runAsUser", ((Number) runAsUser).longValue());
+        }
         container.put("securityContext", securityContext);
 
         Map<String, Object> podSpec = new LinkedHashMap<>();
@@ -165,6 +193,8 @@ public final class RegistryGenerator implements Generator {
                 m("name", "tmp", "emptyDir", m())));
         Map<String, Object> jobSpec = new LinkedHashMap<>();
         jobSpec.put("backoffLimit", 2);
+        jobSpec.put("podFailurePolicy", m("rules", List.of(m("action", "FailJob",
+                "onExitCodes", m("containerName", "register", "operator", "In", "values", List.of(3))))));
         jobSpec.put("template", m("spec", podSpec));
         Map<String, Object> job = new LinkedHashMap<>();
         job.put("apiVersion", "batch/v1");

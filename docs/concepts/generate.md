@@ -83,6 +83,10 @@ It writes two files per service under `schemas/`:
 
 The registry enforces its compatibility rule. An incompatible change fails the Job with the
 registry's message, and under Argo CD the sync fails, so nothing half-applied goes unnoticed.
+A refusal (HTTP 4xx, such as 409) fails the Job at once through its pod failure policy; an
+unreachable registry, 408, 429 or 5xx is retried twice. Tested against Apicurio Registry 3.4 on
+OpenShift: registration, a no-op repeat, 409 on an incompatible Avro change, version 2 on a
+compatible one, all under the `restricted-v2` SCC.
 Registering the same schema again changes nothing. A channel with more than one message payload
 is refused, because one subject holds one schema; give each message type its own topic.
 
@@ -94,6 +98,7 @@ profile:
       namespace: kafka
       # image: registry.access.redhat.com/ubi9/ubi-minimal:latest  # needs sh and curl
       # authSecret: registry-credentials                           # keys username, password
+      # runAsUser: 65532                                         # plain Kubernetes with Pod Security "restricted"; not on OpenShift
       # argocdHook: false                                          # plain Job, without Argo CD annotations
 ```
 

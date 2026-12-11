@@ -12,6 +12,14 @@ metadata:
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 spec:
   backoffLimit: 2
+  podFailurePolicy:
+    rules:
+      - action: FailJob
+        onExitCodes:
+          containerName: register
+          operator: In
+          values:
+            - 3
   template:
     spec:
       restartPolicy: Never
@@ -31,10 +39,20 @@ spec:
               for f in /schemas/*.json; do
                 subject=$(basename "$f" .json)
                 echo "registering $subject"
-                curl -sS --fail-with-body -K "$cfg" -X POST \
-                  -H 'Content-Type: application/vnd.schemaregistry.v1+json' \
-                  --data-binary @"$f" "$CASTLE_REGISTRY_URL/subjects/$subject/versions"
+                if ! code=$(curl -sS -K "$cfg" -o /tmp/answer -w '%{http_code}' -X POST \
+                    -H 'Content-Type: application/vnd.schemaregistry.v1+json' \
+                    --data-binary @"$f" "$CASTLE_REGISTRY_URL/subjects/$subject/versions" 2>&1); then
+                  echo "cannot reach the registry: $code"
+                  exit 1
+                fi
+                cat /tmp/answer
                 echo
+                case "$code" in
+                  2??) ;;
+                  408|429) echo "HTTP $code for $subject: will retry"; exit 1 ;;
+                  4??) echo "HTTP $code for $subject: the registry refused it, retrying will not help"; exit 3 ;;
+                  *) echo "HTTP $code for $subject: will retry"; exit 1 ;;
+                esac
               done
           env:
             - name: CASTLE_REGISTRY_URL
