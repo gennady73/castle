@@ -64,10 +64,25 @@ public final class CatalogSourcesConfig {
         }
 
         Map<String, Object> strimzi = Yaml.map(Yaml.map(root.get("topics")).get("strimzi"));
-        if (!strimzi.isEmpty()) {
+        if (strimzi.get("paths") != null) {
             List<Path> paths = Yaml.strings(strimzi.get("paths")).stream().map(base::resolve).toList();
             sources.add(new StrimziTopicSource(paths, Yaml.str(strimzi, "ownerLabel"),
                     Yaml.str(strimzi, "classificationLabel")));
+        }
+        if (strimzi.get("gitlab") != null) {
+            Map<String, Object> g = Yaml.map(strimzi.get("gitlab"));
+            String url = Yaml.str(g, "url");
+            String path = Yaml.str(g, "path");
+            String group = Yaml.str(g, "group");
+            List<String> projects = Yaml.strings(g.get("projects"));
+            if (url == null || path == null) {
+                throw new IOException(file + ": topics.strimzi.gitlab needs url and path");
+            }
+            if (group == null && projects.isEmpty()) {
+                throw new IOException(file + ": topics.strimzi.gitlab needs group or projects");
+            }
+            sources.add(new GitLabStrimziTopicSource(url, token(g, env, file), group, projects, path,
+                    Yaml.str(strimzi, "ownerLabel"), Yaml.str(strimzi, "classificationLabel")));
         }
 
         Map<String, Object> subjects = Yaml.map(root.get("subjects"));

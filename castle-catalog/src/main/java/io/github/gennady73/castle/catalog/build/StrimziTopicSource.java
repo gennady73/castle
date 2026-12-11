@@ -54,9 +54,16 @@ public final class StrimziTopicSource implements CatalogSource {
     }
 
     private void read(Path file, CatalogBuilder builder) throws IOException {
+        readTopics(Files.readString(file, StandardCharsets.UTF_8), file.toString(), builder, ownerLabel,
+                classificationLabel);
+    }
+
+    /** Adds the {@code KafkaTopic} resources in one YAML file; {@code file} only names it in warnings. */
+    static void readTopics(String text, String file, CatalogBuilder builder, String ownerLabel,
+            String classificationLabel) {
         List<Object> docs;
         try {
-            docs = Yaml.loadAll(Files.readString(file, StandardCharsets.UTF_8));
+            docs = Yaml.loadAll(text);
         } catch (RuntimeException e) {
             builder.warn("Skipping " + file + ": not valid YAML (" + e.getMessage().lines().findFirst().orElse("") + ")");
             return;

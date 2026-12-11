@@ -21,7 +21,8 @@ approve for team-orders?". See [ADR 0009](../adr/0009-catalog-source.md).
 ```
 
 - **`castle catalog build`** produces the snapshot the check trusts. Run it on a schedule per
-  environment and commit the result when it changes.
+  environment and commit the result when it changes; the GitLab template's `castle-catalog` job
+  does both, with `castle gitlab commit`.
 - **`castle discover`** helps a team that already runs a service in dev or staging: it drafts
   the model from what the cluster shows, and the team completes and submits it. See
   [discover](discover.md).
@@ -37,6 +38,12 @@ topics:
     paths: [gitops/prod]                 # scanned recursively for KafkaTopic resources
     ownerLabel: castle.io/owner          # default
     classificationLabel: castle.io/classification   # default
+    gitlab:                              # optional: GitOps folders in other GitLab projects
+      url: https://gitlab.example.internal
+      tokenEnv: CATALOG_READ_TOKEN       # read_api scope
+      group: kaas/services               # every project in the group and its subgroups,
+      projects: [kaas/legacy-billing]    #   and/or a list; each read on its default branch
+      path: gitops/prod                  # scanned recursively; projects without it are skipped
 teams:
   file: teams.yaml
 members:                                 # optional; choose one

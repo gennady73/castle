@@ -19,7 +19,8 @@ import picocli.CommandLine.Spec;
         description = {"GitLab adapter (ADR 0011). Defaults come from GitLab CI variables:",
                 "CI_API_V4_URL, CI_PROJECT_ID, CI_MERGE_REQUEST_IID. The token is read from the",
                 "variable named by --token-env (default CASTLE_GITLAB_TOKEN); it needs the api scope."},
-        subcommands = {GitLabCommand.Gate.class, GitLabCommand.Note.class, GitLabCommand.Sweep.class})
+        subcommands = {GitLabCommand.Gate.class, GitLabCommand.Note.class, GitLabCommand.Sweep.class,
+                GitLabCommand.Commit.class})
 final class GitLabCommand implements Runnable {
 
     static final String WAITING_HINT =
@@ -134,6 +135,49 @@ final class GitLabCommand implements Runnable {
         @Override
         public Integer call() throws Exception {
             new GitLabGate(connection.api()).upsertNote(Connection.mr(mr), name, Inputs.read(file));
+            return CastleCli.EXIT_PASS;
+        }
+    }
+
+    @Command(name = "commit", mixinStandardHelpOptions = true,
+            description = {"Commit one file, such as catalog.json after 'castle catalog build', to a branch",
+                    "through the API, only when its content differs from the branch. Needs no git in the",
+                    "image. A file changed on the branch in the meantime makes the commit fail, not overwrite."})
+    static final class Commit implements Callable<Integer> {
+        @Mixin
+        Connection connection;
+
+        @Option(names = "--file", required = true, description = "Local file to commit.")
+        Path file;
+
+        @Option(names = "--path", description = "Path in the repository. Default: the --file path.")
+        String path;
+
+        @Option(names = "--branch", description = "Branch to commit to. Default: $CI_DEFAULT_BRANCH.")
+        String branch;
+
+        @Option(names = "--message", description = "Commit message. Default: Update <path> (castle).")
+        String message;
+
+        @Spec
+        CommandSpec spec;
+
+        @Override
+        public Integer call() throws Exception {
+            String target = path != null ? path : file.toString().replace('\\', '/');
+            String ref = branch != null ? branch : Connection.required("CI_DEFAULT_BRANCH", "--branch");
+            String content = Inputs.read(file);
+            var api = connection.api();
+            var previous = api.file(ref, target);
+            PrintWriter w = spec.commandLine().getOut();
+            if (previous.isPresent() && previous.get().content().equals(content)) {
+                w.printf("unchanged %s on %s%n", target, ref);
+            } else {
+                String msg = message != null ? message : "Update " + target + " (castle)";
+                String id = api.commitFile(ref, target, content, msg, previous.orElse(null));
+                w.printf("committed %s to %s: %s%n", target, ref, id);
+            }
+            w.flush();
             return CastleCli.EXIT_PASS;
         }
     }
