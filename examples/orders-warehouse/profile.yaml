@@ -19,6 +19,10 @@ profile:
     byClassification:                 # tighter limits per classification (the tighter value wins)
       sensitive: { maxRetentionMs: 259200000 }    # 3 days
       secret: { maxRetentionMs: 86400000 }        # 1 day
+    # teamMaxBytesPerSecond: 20971520   # peak write load per team, over all its topics
+    # teamBudgets: { team-orders: 52428800 }
+  # defaults:
+  #   rates: { messagesPerSecond: 10, avgMessageBytes: 1024 }   # assumed below level 3 when a model declares none
   classifications: [public, internal, sensitive, secret]
   securityReviewClassifications: [sensitive, secret]
   environments: [dev, test, prod]

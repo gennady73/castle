@@ -17,6 +17,8 @@ public final class StrimziTopicSource implements CatalogSource {
 
     public static final String DEFAULT_OWNER_LABEL = "castle.io/owner";
     public static final String DEFAULT_CLASSIFICATION_LABEL = "castle.io/classification";
+    /** The peak write load the Strimzi generator declares (StrimziGenerator.PEAK_ANNOTATION). */
+    public static final String PEAK_ANNOTATION = "castle.io/peak-bytes-per-second";
 
     private final List<Path> paths;
     private final String ownerLabel;
@@ -88,8 +90,18 @@ public final class StrimziTopicSource implements CatalogSource {
             if (owner == null) {
                 builder.warn("Topic '" + name + "' in " + file + " has no " + ownerLabel + " label");
             }
+            Long peak = null;
+            String annotated = Yaml.str(Yaml.map(meta.get("annotations")), PEAK_ANNOTATION);
+            if (annotated != null) {
+                try {
+                    peak = Long.parseLong(annotated.trim());
+                } catch (NumberFormatException e) {
+                    builder.warn("Topic '" + name + "' in " + file + " has a " + PEAK_ANNOTATION
+                            + " annotation that is not a whole number: " + annotated);
+                }
+            }
             builder.addTopic(new Catalog.Topic(name, owner, Yaml.integer(spec.get("partitions")),
-                    Yaml.str(labels, classificationLabel)));
+                    Yaml.str(labels, classificationLabel), peak));
         }
     }
 }

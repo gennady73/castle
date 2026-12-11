@@ -164,4 +164,22 @@ class StrimziGeneratorTest {
         assertThrows(IllegalArgumentException.class,
                 () -> GEN.generate(input(model, exampleCatalog(), withQuotas(Map.of("headroom", 0.5)))));
     }
+
+    @Test
+    void belowLevelThreeQuotasUseTheAssumedRate() throws Exception {
+        String model = Files.readString(EX.resolve("warehouse-service.asyncapi.yaml"));
+        ModelDocument doc = YamlLoader.load(model);
+        GenerationInput in = new GenerationInput(AsyncApiReader.read(doc).model(), doc, exampleCatalog(), withQuotas(true),
+                null, new io.github.gennady73.castle.policy.Profile.Rates(10, 1024, 1));
+        String user = GEN.generate(in).stream().filter(f -> f.path().startsWith("users/")).findFirst().orElseThrow().content();
+        assertTrue(user.contains("    consumerByteRate: 15360"), user); // 10 x 1024 x 1.5
+        assertTrue(user.contains("# consumerByteRate: default rate assumed for operation"), user);
+    }
+
+    @Test
+    void topicsCarryTheirDeclaredPeakForTheCatalog() throws Exception {
+        String model = Files.readString(EX.resolve("orders-service.asyncapi.yaml"));
+        String topic = GEN.generate(input(model, exampleCatalog(), exampleSettings())).get(0).content();
+        assertTrue(topic.contains("castle.io/peak-bytes-per-second: '614400'"), topic);
+    }
 }

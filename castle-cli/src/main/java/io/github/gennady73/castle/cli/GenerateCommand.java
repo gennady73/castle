@@ -70,7 +70,8 @@ final class GenerateCommand implements Callable<Integer> {
         String text = Inputs.read(model);
         String profileText = Inputs.read(profile);
         Catalog cat = Inputs.catalog(catalog);
-        Verdict verdict = new Castle().check(model.toString(), text, Inputs.profile(profile), cat);
+        var parsedProfile = Inputs.profile(profile);
+        Verdict verdict = new Castle().check(model.toString(), text, parsedProfile, cat);
         if (verdict.verdict() == Verdict.Outcome.FAIL) {
             err.println("castle: " + model + " fails the check, so nothing was generated. Run castle check for details.");
             err.flush();
@@ -79,7 +80,7 @@ final class GenerateCommand implements Callable<Integer> {
         ModelDocument doc = YamlLoader.load(text);
         List<Generator.GeneratedFile> files = generator.generate(new GenerationInput(
                 AsyncApiReader.read(doc).model(), doc, cat, Generators.settings(profileText, target),
-                model.toAbsolutePath().getParent()));
+                model.toAbsolutePath().getParent(), verdict.level() < 3 ? parsedProfile.defaultRates() : null));
         if (check) {
             if (out == null) {
                 err.println("castle: --check needs --out, the directory that holds the committed files");

@@ -11,6 +11,8 @@ import java.util.Map;
  * The per-organization plug-in: default level, rules that raise it, capacity limits, allowed
  * classifications, and which team or group stands behind each human role.
  *
+ * @param defaultRates rates assumed below level 3 for operations that declare none; null when
+ *        the profile sets no {@code defaults.rates}
  * @param registryUrl the schema registry's Confluent-compatible API root that
  *        {@code schema-compatible} asks from CI (profile {@code registry.url}); null when the
  *        organization does not check schemas before merge
@@ -24,7 +26,19 @@ public record Profile(
         List<String> environments,
         Map<String, String> roles,
         Naming naming,
-        String registryUrl) {
+        String registryUrl,
+        Rates defaultRates) {
+
+    /**
+     * Rates assumed for an operation that declares none, below level 3 only ({@code defaults.rates}).
+     * From level 3 rates must be declared, so the default never reaches prod.
+     */
+    public record Rates(double messagesPerSecond, double avgMessageBytes, double peakFactor) {
+
+        public double peakBytesPerSecond() {
+            return messagesPerSecond * avgMessageBytes * peakFactor;
+        }
+    }
 
     /** Raises the level to {@code level} when every condition in {@code when} matches. */
     public record RaiseRule(Map<String, String> when, int level) {
@@ -50,12 +64,19 @@ public record Profile(
      */
     public record Limits(Long maxPartitions, Long maxRetentionMs, Long maxReplicas, Long minReplicas,
             Long maxRetentionBytes, Long maxMessageBytes, Long maxBytesPerSecond,
-            Map<String, Limits> byClassification) {
+            Map<String, Limits> byClassification, Long teamMaxBytesPerSecond, Map<String, Long> teamBudgets) {
 
-        public static final Limits NONE = new Limits(null, null, null, null, null, null, null, Map.of());
+        public static final Limits NONE = new Limits(null, null, null, null, null, null, null, Map.of(), null, Map.of());
 
         public Limits {
             byClassification = byClassification == null ? Map.of() : Map.copyOf(byClassification);
+            teamBudgets = teamBudgets == null ? Map.of() : Map.copyOf(teamBudgets);
+        }
+
+        /** The peak write budget of one team over all its topics: its own entry, else the general one. */
+        public Long teamBudget(String team) {
+            Long own = team == null ? null : teamBudgets.get(team);
+            return own != null ? own : teamMaxBytesPerSecond;
         }
 
         /**
@@ -71,7 +92,7 @@ public record Profile(
             return new Limits(min(maxPartitions, c.maxPartitions), min(maxRetentionMs, c.maxRetentionMs),
                     min(maxReplicas, c.maxReplicas), max(minReplicas, c.minReplicas),
                     min(maxRetentionBytes, c.maxRetentionBytes), min(maxMessageBytes, c.maxMessageBytes),
-                    min(maxBytesPerSecond, c.maxBytesPerSecond), Map.of());
+                    min(maxBytesPerSecond, c.maxBytesPerSecond), Map.of(), teamMaxBytesPerSecond, teamBudgets);
         }
 
         private static Long min(Long a, Long b) {
@@ -139,6 +160,7 @@ public record Profile(
                 List.of("dev", "test", "prod"),
                 Map.of("human:data-owner", OWNER_TEAM),
                 Naming.DEFAULT,
+                null,
                 null);
     }
 
@@ -232,14 +254,40 @@ public record Profile(
                 Map.copyOf(roles),
                 Naming.parse(m.get("naming"), d.naming()),
                 m.get("registry") instanceof Map<?, ?> reg && reg.get("url") instanceof String u && !u.isBlank()
-                        ? u : null);
+                        ? u : null,
+                m.get("defaults") instanceof Map<?, ?> defs ? rates(defs.get("rates")) : null);
     }
 
     private static Limits limits(Map<?, ?> l, Map<String, Limits> byClassification) {
         return new Limits(longOrNull(l.get("maxPartitions")), longOrNull(l.get("maxRetentionMs")),
                 longOrNull(l.get("maxReplicas")), longOrNull(l.get("minReplicas")),
                 longOrNull(l.get("maxRetentionBytes")), longOrNull(l.get("maxMessageBytes")),
-                longOrNull(l.get("maxBytesPerSecond")), byClassification);
+                longOrNull(l.get("maxBytesPerSecond")), byClassification, longOrNull(l.get("teamMaxBytesPerSecond")),
+                teamBudgets(l.get("teamBudgets")));
+    }
+
+    private static Map<String, Long> teamBudgets(Object o) {
+        Map<String, Long> out = new LinkedHashMap<>();
+        if (o instanceof Map<?, ?> m) {
+            m.forEach((k, v) -> {
+                if (!(v instanceof Number n)) {
+                    throw new IllegalArgumentException("limits.teamBudgets." + k + " must be bytes per second");
+                }
+                out.put(String.valueOf(k), n.longValue());
+            });
+        }
+        return out;
+    }
+
+    private static Rates rates(Object o) {
+        if (!(o instanceof Map<?, ?> m)) {
+            return null;
+        }
+        if (!(m.get("messagesPerSecond") instanceof Number mps) || !(m.get("avgMessageBytes") instanceof Number bytes)) {
+            throw new IllegalArgumentException("defaults.rates needs messagesPerSecond and avgMessageBytes");
+        }
+        double peak = m.get("peakFactor") instanceof Number pf ? pf.doubleValue() : 1;
+        return new Rates(mps.doubleValue(), bytes.doubleValue(), peak);
     }
 
     private static Long longOrNull(Object o) {

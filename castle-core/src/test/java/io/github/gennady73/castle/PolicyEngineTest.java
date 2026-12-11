@@ -570,4 +570,73 @@ class PolicyEngineTest {
         assertEquals(1, dev.level());
         assertTrue(control(dev, "classification-declared").isEmpty());
     }
+
+    // ------------------------------------------------------------------ team budget and default rates
+
+    private static Profile withLimits(String extraLimits, String extraProfile) {
+        return Profile.fromYaml(Fixtures.read("profile.yaml").replace("  limits:\n", "  limits:\n" + extraLimits)
+                + extraProfile);
+    }
+
+    private static Catalog withTopic(Catalog c, Catalog.Topic extra) {
+        List<Catalog.Topic> topics = new java.util.ArrayList<>(c.topics());
+        topics.add(extra);
+        return new Catalog(null, c.environment(), c.teams(), topics, c.subjects(), c.warnings(), c.breakGlass());
+    }
+
+    @Test
+    void teamBudgetCountsTheCatalogsTopicsAndThisModel() {
+        // orders-service writes 614400 B/s; the team already owns another topic at 500000 B/s.
+        Catalog cat = withTopic(catalog, new Catalog.Topic("orders.order-shipped.v1", "team-orders", 6, "internal", 500000L));
+        Verdict within = castle.check("model.yaml", Fixtures.orders(),
+                withLimits("    teamMaxBytesPerSecond: 2000000\n", ""), cat);
+        Verdict.ControlResult ok = control(within, "team-throughput-budget").orElseThrow();
+        assertEquals(Verdict.Status.PASS, ok.status(), ok.findings().toString());
+        assertTrue(ok.evidence().contains("1114400 B/s over 2 topics (1 from the catalog)"), ok.evidence());
+
+        Verdict over = castle.check("model.yaml", Fixtures.orders(),
+                withLimits("    teamMaxBytesPerSecond: 2000000\n    teamBudgets: { team-orders: 1000000 }\n", ""), cat);
+        Verdict.ControlResult c = control(over, "team-throughput-budget").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, c.status());
+        assertTrue(c.findings().get(0).message().contains("Team team-orders's peak write load"), c.findings().toString());
+    }
+
+    @Test
+    void withoutATeamBudgetTheControlIsNotApplicable() {
+        assertEquals(Verdict.Status.NOT_APPLICABLE, control(check(Fixtures.orders()), "team-throughput-budget")
+                .orElseThrow().status());
+    }
+
+    @Test
+    void catalogTopicWithoutARateFailsTheTeamBudgetFromLevelThree() {
+        Catalog cat = withTopic(catalog, new Catalog.Topic("orders.order-shipped.v1", "team-orders", 6, "internal"));
+        Verdict prod = castle.check("model.yaml", Fixtures.orders(),
+                withLimits("    teamMaxBytesPerSecond: 2000000\n", "  defaults:\n    rates: { messagesPerSecond: 10, avgMessageBytes: 1024 }\n"),
+                cat);
+        assertTrue(prod.level() >= 3);
+        assertEquals(Verdict.Status.FAIL, control(prod, "team-throughput-budget").orElseThrow().status());
+    }
+
+    @Test
+    void belowLevelThreeTheDefaultRateIsAssumedWithANotice() {
+        String dev = Fixtures.orders().replace("x-castle-environment: prod", "x-castle-environment: dev")
+                .replace("x-castle-level", "x-castle-level-unused")
+                .replace("      messagesPerSecond: 200\n      avgMessageBytes: 1024\n      peakFactor: 3\n", "      note: unknown yet\n");
+        Catalog cat = withTopic(catalog, new Catalog.Topic("orders.order-shipped.v1", "team-orders", 6, "internal"));
+        Profile p = withLimits("    teamMaxBytesPerSecond: 15000\n",
+                "  defaults:\n    rates: { messagesPerSecond: 10, avgMessageBytes: 1024 }\n");
+        Verdict v = castle.check("model.yaml", dev, p, cat);
+        assertTrue(v.level() < 3, "level " + v.level());
+        // Two topics at the default 10240 B/s each: 20480 B/s, over the 15000 B/s budget.
+        Verdict.ControlResult c = control(v, "team-throughput-budget").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, c.status(), c.toString());
+        assertTrue(v.notices().stream().anyMatch(n -> n.startsWith("default rate assumed for operation")), v.notices().toString());
+        assertTrue(v.notices().stream().anyMatch(n -> n.contains("orders.order-shipped.v1")), v.notices().toString());
+    }
+
+    @Test
+    void defaultRatesNeedBothValues() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> withLimits("", "  defaults:\n    rates: { messagesPerSecond: 10 }\n"));
+    }
 }
