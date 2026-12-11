@@ -9,6 +9,10 @@ import java.util.Map;
 /**
  * The per-organization plug-in: default level, rules that raise it, capacity limits, allowed
  * classifications, and which team or group stands behind each human role.
+ *
+ * @param registryUrl the schema registry's Confluent-compatible API root that
+ *        {@code schema-compatible} asks from CI (profile {@code registry.url}); null when the
+ *        organization does not check schemas before merge
  */
 public record Profile(
         int defaultLevel,
@@ -18,7 +22,8 @@ public record Profile(
         List<String> securityReviewClassifications,
         List<String> environments,
         Map<String, String> roles,
-        Naming naming) {
+        Naming naming,
+        String registryUrl) {
 
     /** Raises the level to {@code level} when every condition in {@code when} matches. */
     public record RaiseRule(Map<String, String> when, int level) {
@@ -103,7 +108,8 @@ public record Profile(
                 List.of("sensitive", "secret"),
                 List.of("dev", "test", "prod"),
                 Map.of("human:data-owner", OWNER_TEAM),
-                Naming.DEFAULT);
+                Naming.DEFAULT,
+                null);
     }
 
     /** Team id behind a role such as {@code human:security}, or {@link #OWNER_TEAM}. */
@@ -173,7 +179,9 @@ public record Profile(
                 stringList(m.get("securityReviewClassifications"), d.securityReviewClassifications()),
                 stringList(m.get("environments"), d.environments()),
                 Map.copyOf(roles),
-                Naming.parse(m.get("naming"), d.naming()));
+                Naming.parse(m.get("naming"), d.naming()),
+                m.get("registry") instanceof Map<?, ?> reg && reg.get("url") instanceof String u && !u.isBlank()
+                        ? u : null);
     }
 
     private static Long longOrNull(Object o) {

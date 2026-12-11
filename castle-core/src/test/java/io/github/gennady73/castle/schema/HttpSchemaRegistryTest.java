@@ -1,0 +1,71 @@
+package io.github.gennady73.castle.schema;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import org.junit.jupiter.api.Test;
+
+class HttpSchemaRegistryTest {
+
+    @Test
+    void interpretsTheConfluentAnswers() {
+        assertEquals(SchemaRegistry.Result.COMPATIBLE,
+                HttpSchemaRegistry.interpret(200, "{\"is_compatible\":true}").result());
+        SchemaRegistry.Answer no = HttpSchemaRegistry.interpret(200,
+                "{\"is_compatible\":false,\"messages\":[\"READER_FIELD_MISSING_DEFAULT_VALUE: currency\"]}");
+        assertEquals(SchemaRegistry.Result.INCOMPATIBLE, no.result());
+        assertEquals(List.of("READER_FIELD_MISSING_DEFAULT_VALUE: currency"), no.messages());
+        assertEquals(SchemaRegistry.Result.NEW_SUBJECT,
+                HttpSchemaRegistry.interpret(404, "{\"error_code\":40401,\"message\":\"Subject not found\"}").result());
+        assertEquals(SchemaRegistry.Result.NEW_SUBJECT,
+                HttpSchemaRegistry.interpret(404, "{\"error_code\":40402,\"message\":\"Version not found\"}").result());
+        assertEquals(SchemaRegistry.Result.INCOMPATIBLE,
+                HttpSchemaRegistry.interpret(422, "{\"error_code\":42201,\"message\":\"Invalid schema\"}").result());
+        SchemaRegistry.Answer down = HttpSchemaRegistry.interpret(503, "Service Unavailable");
+        assertEquals(SchemaRegistry.Result.UNAVAILABLE, down.result());
+        assertEquals(List.of("HTTP 503"), down.messages());
+        // A 404 without a registry error code is a wrong URL, not a new subject.
+        assertEquals(SchemaRegistry.Result.UNAVAILABLE, HttpSchemaRegistry.interpret(404, "<html>").result());
+    }
+
+    @Test
+    void postsToTheCompatibilityEndpointWithBasicAuth() throws Exception {
+        List<String> seen = new CopyOnWriteArrayList<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", ex -> {
+            seen.add(ex.getRequestMethod() + " " + ex.getRequestURI() + " "
+                    + ex.getRequestHeaders().getFirst("Authorization") + " "
+                    + new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] b = "{\"is_compatible\":true}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        server.start();
+        try {
+            HttpSchemaRegistry r = new HttpSchemaRegistry("http://127.0.0.1:" + server.getAddress().getPort()
+                    + "/apis/ccompat/v7/", "u", "p");
+            SchemaRegistry.Answer a = r.test(new Subjects.Subject("orders.created.v1-value", "orders.created.v1",
+                    "AVRO", "{\"schemaType\":\"AVRO\",\"schema\":\"{}\"}", "/channels/x"));
+            assertEquals(SchemaRegistry.Result.COMPATIBLE, a.result());
+            assertEquals(1, seen.size());
+            assertTrue(seen.get(0).startsWith("POST /apis/ccompat/v7/compatibility/subjects/orders.created.v1-value"
+                    + "/versions/latest?verbose=true Basic dTpw {\"schemaType\""), seen.get(0));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void anUnreachableRegistryIsUnavailable() {
+        SchemaRegistry.Answer a = new HttpSchemaRegistry("http://127.0.0.1:1", null, null)
+                .test(new Subjects.Subject("s-value", "s", "JSON", "{}", "/channels/x"));
+        assertEquals(SchemaRegistry.Result.UNAVAILABLE, a.result());
+        assertTrue(a.messages().get(0).startsWith("cannot reach http://127.0.0.1:1"), a.messages().toString());
+    }
+}

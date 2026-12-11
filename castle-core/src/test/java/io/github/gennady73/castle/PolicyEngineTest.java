@@ -401,4 +401,85 @@ class PolicyEngineTest {
         assertTrue(dev.notices().stream().anyMatch(n -> n.startsWith("throughput-budget not checked")
                 && n.contains("avgMessageBytes")), dev.notices().toString());
     }
+
+    /** A registry that gives one answer and records the subjects it was asked about. */
+    private static final class FakeRegistry implements io.github.gennady73.castle.schema.SchemaRegistry {
+        final Answer answer;
+        final java.util.List<String> asked = new java.util.ArrayList<>();
+
+        FakeRegistry(Answer answer) {
+            this.answer = answer;
+        }
+
+        @Override
+        public String describe() {
+            return "fake";
+        }
+
+        @Override
+        public Answer test(io.github.gennady73.castle.schema.Subjects.Subject subject) {
+            asked.add(subject.name() + " " + subject.schemaType());
+            return answer;
+        }
+    }
+
+    private Verdict checkWithRegistry(String model, io.github.gennady73.castle.schema.SchemaRegistry registry) {
+        return castle.check("model.yaml", model, profile, catalog,
+                new io.github.gennady73.castle.policy.CheckSources(Fixtures.EXAMPLE, registry));
+    }
+
+    @Test
+    void compatibleSchemaPassesAndOnlyOwnWrittenTopicsAreAsked() {
+        FakeRegistry r = new FakeRegistry(io.github.gennady73.castle.schema.SchemaRegistry.Answer.of(
+                io.github.gennady73.castle.schema.SchemaRegistry.Result.COMPATIBLE));
+        Verdict v = checkWithRegistry(Fixtures.orders(), r);
+        Verdict.ControlResult c = control(v, "schema-compatible").orElseThrow();
+        assertEquals(Verdict.Status.PASS, c.status(), c.findings().toString());
+        assertEquals(List.of("orders.order-created.v1-value AVRO"), r.asked);
+        assertEquals("fake: orders.order-created.v1-value compatible", c.evidence());
+        // Warehouse reads orders' topic and writes its own: only its own subject is asked about.
+        FakeRegistry w = new FakeRegistry(io.github.gennady73.castle.schema.SchemaRegistry.Answer.of(
+                io.github.gennady73.castle.schema.SchemaRegistry.Result.NEW_SUBJECT));
+        assertEquals(Verdict.Status.PASS, control(checkWithRegistry(Fixtures.warehouse(), w), "schema-compatible")
+                .orElseThrow().status());
+        assertEquals(List.of("warehouse.stock-reserved.v1-value JSON"), w.asked);
+    }
+
+    @Test
+    void incompatibleSchemaFailsAtTheMessageWithTheRegistrysReason() {
+        FakeRegistry r = new FakeRegistry(io.github.gennady73.castle.schema.SchemaRegistry.Answer.of(
+                io.github.gennady73.castle.schema.SchemaRegistry.Result.INCOMPATIBLE, "currency has no default"));
+        Verdict v = checkWithRegistry(Fixtures.orders(), r);
+        Verdict.ControlResult c = control(v, "schema-compatible").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, c.status());
+        assertTrue(c.findings().get(0).message().endsWith("currency has no default"), c.findings().toString());
+        assertEquals(Verdict.Outcome.FAIL, v.verdict());
+    }
+
+    @Test
+    void unreachableRegistryFailsFromLevelThreeAndIsANoticeBelow() {
+        FakeRegistry r = new FakeRegistry(io.github.gennady73.castle.schema.SchemaRegistry.Answer.of(
+                io.github.gennady73.castle.schema.SchemaRegistry.Result.UNAVAILABLE, "HTTP 503"));
+        assertEquals(Verdict.Status.FAIL, control(checkWithRegistry(Fixtures.orders(), r), "schema-compatible")
+                .orElseThrow().status());
+        String test = Fixtures.orders().replace("x-castle-environment: prod", "x-castle-environment: test")
+                .replace("x-castle-level", "x-castle-level-unused");
+        Verdict v = castle.check("model.yaml", test, Profile.fromYaml(Fixtures.read("profile.yaml")
+                .replace("default: 1", "default: 2")), catalog,
+                new io.github.gennady73.castle.policy.CheckSources(Fixtures.EXAMPLE, r));
+        assertEquals(2, v.level());
+        assertEquals(Verdict.Status.PASS, control(v, "schema-compatible").orElseThrow().status());
+        assertTrue(v.notices().stream().anyMatch(n -> n.startsWith("schema-compatible not checked") && n.contains("HTTP 503")),
+                v.notices().toString());
+    }
+
+    @Test
+    void withoutARegistryTheControlIsNotApplicable() {
+        Verdict v = check(Fixtures.orders());
+        assertEquals(Verdict.Status.NOT_APPLICABLE, control(v, "schema-compatible").orElseThrow().status());
+        assertTrue(v.notices().isEmpty(), "the example profile names no registry for checks");
+        Verdict offline = castle.check("model.yaml", Fixtures.orders(), Profile.fromYaml(Fixtures.read("profile.yaml")
+                + "  registry:\n    url: http://registry.example\n"), catalog);
+        assertTrue(offline.notices().stream().anyMatch(n -> n.contains("without it (offline)")), offline.notices().toString());
+    }
 }

@@ -32,8 +32,9 @@ People in the example are invented.
 
    ```
    NEEDS_APPROVAL  level 3  (profile default: 1; raised by environment=prod: 3)
-   + model-valid  + capacity-limits  + replication-floor  + owner-exists  + topic-naming
-   + principal-declared  + group-naming  + request-recorded  + purpose-and-schema  + least-privilege-acls
+   + model-valid  + capacity-limits  + replication-floor  + throughput-budget  + owner-exists
+   + topic-naming  + principal-declared  + group-naming  + request-recorded  + purpose-and-schema
+   + schema-compatible  + least-privilege-acls
    o owner-approves-access    access-control         NEEDS_APPROVAL
    Required approvals:
      o team-orders (owner-approves-access): team-warehouse wants to read 'orders.order-created.v1', owned by team-orders
@@ -60,6 +61,8 @@ People in the example are invented.
 | `partitions: 48` on the new topic | `capacity-limits` FAIL at that line; nothing reaches a human |
 | New topic named outside `warehouse.`, or not `<name>.v<version>` | `topic-naming` FAIL |
 | `replicas: 2`, or `min.insync.replicas` equal to `replicas` | `replication-floor` FAIL |
+| 2,000 messages/s of 1 KiB at peak factor 3 on one topic | `throughput-budget` FAIL: 5.9 MiB/s is over the 5 MiB/s budget |
+| A required Avro field added without a default | `schema-compatible` FAIL with the registry's reason (when the profile names a registry) |
 | An operation without `x-castle-access.principal` | `principal-declared` FAIL |
 | Consumer group `billing-reader` for principal `warehouse-service` | `group-naming` FAIL: the profile template is `{principal}` or `{principal}.{name}` |
 | Consumer group `warehouse-service.*`, or a `{param}` in a topic address | `least-privilege-acls` FAIL (level 3 and up) |

@@ -138,8 +138,10 @@ This list is illustrative; the catalogue Castle ships is
 controls proposal added `replication-floor`, `principal-declared`, `group-naming` and
 `least-privilege-acls`, turned the prefix rule into `topic-naming` with
 [naming templates](naming.md), and extended `capacity-limits` to `retention.bytes` and
-`max.message.bytes`. Phase B (throughput budget, schema compatibility) needs live data and
-comes later.
+`max.message.bytes`. Phase B added `throughput-budget` (peak write load per topic from
+`x-castle-rates` against `limits.maxBytesPerSecond`) and `schema-compatible` (asks the schema
+registry, see [running in CI](../running-in-ci.md#schema-compatibility)). Both fail from level 3
+when their data is missing, and add a notice below it.
 
 ### Organization profile
 

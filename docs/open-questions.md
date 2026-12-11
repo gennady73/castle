@@ -10,12 +10,13 @@ Updated 2026-12-10. Decisions already taken are in [adr/](adr/).
    Kafka binding.
 3. **Model to resources.** Decided in ADR 0010: Castle's own Strimzi generator (built,
    `castle generate`), a SpecMesh export as a later phase.
-4. **Control catalogue for levels 0 to 3.** In progress, in two phases. Phase A (done) adds
+4. **Control catalogue for levels 0 to 3.** Done, in two phases. Phase A adds
    checks that read only the model and profile: `replication-floor`, `principal-declared`,
    `group-naming` and `topic-naming` (naming templates in the profile, see
    [naming](concepts/naming.md)),
-   `least-privilege-acls`, and byte limits in `capacity-limits`. Phase B (throughput budget,
-   schema compatibility) needs live cluster or registry data.
+   `least-privilege-acls`, and byte limits in `capacity-limits`. Phase B adds
+   `throughput-budget` (per topic) and `schema-compatible` (the registry's own rule). Later: a
+   per-team throughput budget, which needs rates in the catalog.
 5. **Where generated output goes.** Decided in ADR 0013: the merge request carries it, and CI
    checks it is current with `castle generate --check`.
 6. **GitLab Free approval gate.** Decided in ADR 0011: the gate job reads approvals through the

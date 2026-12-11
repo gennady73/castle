@@ -25,6 +25,8 @@ profile:
     # teams:                        # a team that keeps its own convention
     #   team-payments:
     #     group: "payments.{principal}.{name}"
+  # registry:                     # schema-compatible: the registry CI can reach (read-only)
+  #   url: https://schema-registry.example.com/apis/ccompat/v7
   roles:
     human:data-owner: owner-team          # the team that owns the topic in question
     human:security: team:security-reviewers

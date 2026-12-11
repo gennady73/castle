@@ -268,4 +268,35 @@ class CastleCliTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void checkAsksTheRegistryAndOfflineSkipsIt() throws IOException {
+        java.util.List<String> paths = new java.util.concurrent.CopyOnWriteArrayList<>();
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", ex -> {
+            paths.add(ex.getRequestURI().getRawPath());
+            byte[] b = "{\"is_compatible\":false,\"messages\":[\"currency has no default\"]}"
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/apis/ccompat/v7";
+            assertEquals(CastleCli.EXIT_FAIL, run("check", ex("orders-service.asyncapi.yaml"), "--profile", ex("profile.yaml"),
+                    "--catalog", ex("catalog.json"), "--registry-url", url));
+            assertTrue(out.toString().contains("x schema-compatible"), out.toString());
+            assertTrue(out.toString().contains("currency has no default"), out.toString());
+            assertEquals(java.util.List.of("/apis/ccompat/v7/compatibility/subjects/orders.order-created.v1-value/versions/latest"),
+                    paths);
+
+            assertEquals(CastleCli.EXIT_PASS, run("check", ex("orders-service.asyncapi.yaml"), "--profile", ex("profile.yaml"),
+                    "--catalog", ex("catalog.json"), "--registry-url", url, "--offline"));
+            assertEquals(1, paths.size());
+        } finally {
+            server.stop(0);
+        }
+    }
 }

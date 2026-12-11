@@ -76,6 +76,13 @@ controls:
     when: request
     description: Every new topic states its purpose, and every message has a payload schema.
 
+  - id: schema-compatible
+    intent: purpose
+    level: 2
+    by: machine
+    when: request
+    description: Each new value schema is compatible with the subject's latest version, under the rule set in the schema registry.
+
   - id: owner-approves-access
     intent: access-control
     level: 3
