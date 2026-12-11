@@ -104,11 +104,20 @@ public final class StrimziGenerator implements Generator {
                 spec.put("config", config);
             }
             Map<String, Object> topic = resource(apiVersion, "KafkaTopic", name, namespace, labels, spec);
+            Map<String, Object> annotations = new TreeMap<>();
             Long peak = declaredPeak(model, ch);
             if (peak != null) {
+                annotations.put(PEAK_ANNOTATION, String.valueOf(peak));
+            }
+            Object every = in.document() == null ? null
+                    : in.document().at(Pointers.child(Pointers.child(ch.pointer(), "x-castle-activity"), "expectedEvery"));
+            if (every instanceof String e && !e.isBlank()) {
+                annotations.put(EXPECTED_EVERY_ANNOTATION, e);
+            }
+            if (!annotations.isEmpty()) {
                 @SuppressWarnings("unchecked")
                 Map<String, Object> metadata = (Map<String, Object>) topic.get("metadata");
-                metadata.put("annotations", Map.of(PEAK_ANNOTATION, String.valueOf(peak)));
+                metadata.put("annotations", annotations);
             }
             files.add(new GeneratedFile("topics/" + name + ".yaml", yaml(topic)));
         }
@@ -165,6 +174,12 @@ public final class StrimziGenerator implements Generator {
 
     /** Annotation with the topic's declared peak write load, read back by {@code castle catalog build}. */
     public static final String PEAK_ANNOTATION = "castle.io/peak-bytes-per-second";
+
+    /**
+     * Annotation from the channel's {@code x-castle-activity.expectedEvery} (ISO-8601, such as P1Y):
+     * a topic used this rarely by design, which {@code unused-resources} leaves alone until then.
+     */
+    public static final String EXPECTED_EVERY_ANNOTATION = "castle.io/expected-every";
 
     /**
      * The peak write load the model declares on a topic, summed over its {@code send} operations,

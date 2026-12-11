@@ -227,3 +227,46 @@ castle-recertify:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_RECERTIFY == "true" && $CASTLE_RECERTIFY_GITOPS
   script:
     - castle gitlab recertify --gitops "$CASTLE_RECERTIFY_GITOPS" --catalog "$CASTLE_CATALOG" --profile "$CASTLE_PROFILE"
+
+# no-drift (level 5) and unused-resources (dev and test, a warning only): from a schedule with
+# CASTLE_SCAN=true. They read the cluster with the Kafka Admin API (CASTLE_KAFKA_BOOTSTRAP, and
+# CASTLE_KAFKA_CONFIG: a File-type CI/CD variable with the admin client's security properties,
+# read-only rights: Describe on topics and groups, DescribeConfigs, Describe on the cluster for
+# ACLs) and the GitOps folders in CASTLE_SCAN_GITOPS, and keep one issue per report up to date.
+# Nothing on the cluster is changed.
+.castle-scan:
+  extends: .castle
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_SCAN == "true" && $CASTLE_KAFKA_BOOTSTRAP && $CASTLE_SCAN_GITOPS
+  variables:
+    CASTLE_SCAN_NAME: $CI_ENVIRONMENT_NAME
+  artifacts:
+    when: always
+    paths: [castle/]
+    expire_in: 30 days
+
+castle-no-drift:
+  extends: .castle-scan
+  script:
+    - mkdir -p castle
+    - cfg=""; [ -n "$CASTLE_KAFKA_CONFIG" ] && cfg="--command-config $CASTLE_KAFKA_CONFIG"
+    - castle scan drift --bootstrap "$CASTLE_KAFKA_BOOTSTRAP" $cfg --gitops "$CASTLE_SCAN_GITOPS"
+        --name "${CASTLE_SCAN_NAME:-$CASTLE_KAFKA_BOOTSTRAP}" --out castle/no-drift.md
+    - |
+      castle gitlab issue --file castle/no-drift.md --label castle-no-drift \
+        --title "Castle no-drift: ${CASTLE_SCAN_NAME:-$CASTLE_KAFKA_BOOTSTRAP}" --clean-if "is declared in Git."
+
+castle-unused:
+  extends: .castle-scan
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_SCAN == "true" && $CASTLE_KAFKA_BOOTSTRAP && $CASTLE_SCAN_GITOPS && $CASTLE_SCAN_UNUSED == "true"
+  script:
+    - mkdir -p castle
+    - cfg=""; [ -n "$CASTLE_KAFKA_CONFIG" ] && cfg="--command-config $CASTLE_KAFKA_CONFIG"
+    - prod=""; [ -n "$CASTLE_PROD_CATALOG" ] && prod="--prod-catalog $CASTLE_PROD_CATALOG"
+    - castle scan unused --bootstrap "$CASTLE_KAFKA_BOOTSTRAP" $cfg $prod --gitops "$CASTLE_SCAN_GITOPS"
+        --days "${CASTLE_UNUSED_DAYS:-30}" --name "${CASTLE_SCAN_NAME:-$CASTLE_KAFKA_BOOTSTRAP}" --out castle/unused.md
+    - |
+      castle gitlab issue --file castle/unused.md --label castle-unused \
+        --title "Castle unused resources: ${CASTLE_SCAN_NAME:-$CASTLE_KAFKA_BOOTSTRAP}" --clean-if "No cleanup candidates."

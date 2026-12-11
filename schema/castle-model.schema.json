@@ -63,6 +63,18 @@
           "description": "Compliance: data classification. Allowed values come from the organization profile.",
           "examples": ["public", "internal", "sensitive", "secret"]
         },
+        "x-castle-activity": {
+          "type": "object",
+          "description": "How rarely the topic is used by design, so unused-resources leaves it alone until then.",
+          "properties": {
+            "expectedEvery": {
+              "type": "string",
+              "description": "ISO-8601 period or duration, such as P1M, P1Y or PT48H.",
+              "examples": ["P1M", "P1Y"]
+            }
+          },
+          "additionalProperties": false
+        },
         "bindings": {
           "type": "object",
           "properties": {

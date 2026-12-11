@@ -182,4 +182,13 @@ class StrimziGeneratorTest {
         String topic = GEN.generate(input(model, exampleCatalog(), exampleSettings())).get(0).content();
         assertTrue(topic.contains("castle.io/peak-bytes-per-second: '614400'"), topic);
     }
+
+    @Test
+    void expectedActivityBecomesAnAnnotation() throws Exception {
+        String model = Files.readString(EX.resolve("orders-service.asyncapi.yaml"))
+                .replace("    x-castle-classification: internal\n",
+                        "    x-castle-classification: internal\n    x-castle-activity: { expectedEvery: P1Y }\n");
+        String topic = GEN.generate(input(model, exampleCatalog(), exampleSettings())).get(0).content();
+        assertTrue(topic.contains("castle.io/expected-every: P1Y"), topic);
+    }
 }

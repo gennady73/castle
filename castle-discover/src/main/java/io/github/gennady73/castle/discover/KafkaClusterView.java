@@ -82,6 +82,37 @@ public final class KafkaClusterView implements ClusterView, AutoCloseable {
     }
 
     @Override
+    public Map<String, java.time.Instant> lastWrites(List<String> topics) throws Exception {
+        Map<String, TopicDescription> descriptions = admin.describeTopics(topics).allTopicNames()
+                .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        Map<org.apache.kafka.common.TopicPartition, org.apache.kafka.clients.admin.OffsetSpec> request = new java.util.HashMap<>();
+        descriptions.forEach((name, d) -> d.partitions().forEach(p -> request.put(
+                new org.apache.kafka.common.TopicPartition(name, p.partition()),
+                org.apache.kafka.clients.admin.OffsetSpec.maxTimestamp())));
+        Map<String, java.time.Instant> out = new TreeMap<>();
+        admin.listOffsets(request).all().get(TIMEOUT_SECONDS, TimeUnit.SECONDS).forEach((tp, info) -> {
+            if (info.offset() >= 0 && info.timestamp() >= 0) {
+                java.time.Instant t = java.time.Instant.ofEpochMilli(info.timestamp());
+                out.merge(tp.topic(), t, (a, b) -> a.isAfter(b) ? a : b);
+            }
+        });
+        return out;
+    }
+
+    @Override
+    public java.util.Set<String> consumedTopics() throws Exception {
+        List<String> groups = admin.listConsumerGroups().all().get(TIMEOUT_SECONDS, TimeUnit.SECONDS).stream()
+                .map(org.apache.kafka.clients.admin.ConsumerGroupListing::groupId).toList();
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        if (groups.isEmpty()) {
+            return out;
+        }
+        admin.describeConsumerGroups(groups).all().get(TIMEOUT_SECONDS, TimeUnit.SECONDS).values().forEach(g ->
+                g.members().forEach(m -> m.assignment().topicPartitions().forEach(tp -> out.add(tp.topic()))));
+        return out;
+    }
+
+    @Override
     public List<String> warnings() {
         return List.copyOf(warnings);
     }
