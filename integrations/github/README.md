@@ -30,6 +30,12 @@ jobs:
           jar-url: https://example.com/castle/castle.jar   # until Castle publishes releases
 ```
 
+Keep the rules out of the pull request's reach (ADR 0014): put `profile.yaml` and
+`catalog.json` in a repository that pull request authors can't push to and set
+`platform-repository` (with `platform-ref`, and `platform-token` when that repository is
+private). `profile` and `catalog` are then paths in that repository. Without it, the action reads
+them from the pull request's checkout and warns that the pull request can change its own rules.
+
 Then, in the branch protection rule or ruleset for the default branch, require the status
 check **castle**.
 
@@ -55,4 +61,6 @@ of date (ADR 0013).
   Set `comment: "false"` there, or keep model changes on branches of the same repository.
 - Required status checks on private repositories need a paid GitHub plan; on public
   repositories they are free.
+- A `pull_request` workflow runs the workflow file from the pull request's branch, so its author
+  can edit it. Require the workflow through an organization ruleset to close that.
 - Run Castle from a trusted jar. Never build it from the pull request being checked.

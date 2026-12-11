@@ -12,6 +12,7 @@ public record Verdict(
         String model,
         String modelHash,
         String catalogHash,
+        String profileHash,
         Outcome verdict,
         int level,
         List<String> levelReasons,

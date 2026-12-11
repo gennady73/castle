@@ -109,7 +109,7 @@ override.
 ## Output
 
 `catalog.json` is sorted and stable, so it only changes when the sources change. Its content
-hash, which ignores `generatedAt`, is recorded in every verdict as `catalogHash`.
+hash, which ignores `generatedAt`, is recorded in every verdict as `catalogHash`, next to the profile's `profileHash` (ADR 0014).
 
 Warnings, such as a topic without an owner label or a team without members, are printed and
 written into the snapshot's `warnings` list. They do not stop the build.
