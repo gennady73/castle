@@ -482,4 +482,33 @@ class PolicyEngineTest {
                 + "  registry:\n    url: http://registry.example\n"), catalog);
         assertTrue(offline.notices().stream().anyMatch(n -> n.contains("without it (offline)")), offline.notices().toString());
     }
+
+    private Verdict checkAtLevelOne(io.github.gennady73.castle.schema.SchemaRegistry registry) {
+        String dev = Fixtures.orders().replace("x-castle-environment: prod", "x-castle-environment: test")
+                .replace("x-castle-level", "x-castle-level-unused");
+        return castle.check("model.yaml", dev, profile, catalog,
+                new io.github.gennady73.castle.policy.CheckSources(Fixtures.EXAMPLE, registry));
+    }
+
+    @Test
+    void incompatibleSchemaFailsEvenBelowTheControlsLevel() {
+        Verdict v = checkAtLevelOne(new FakeRegistry(io.github.gennady73.castle.schema.SchemaRegistry.Answer.of(
+                io.github.gennady73.castle.schema.SchemaRegistry.Result.INCOMPATIBLE, "currency has no default")));
+        assertEquals(1, v.level());
+        Verdict.ControlResult c = control(v, "schema-compatible").orElseThrow();
+        assertEquals(Verdict.Status.FAIL, c.status());
+        assertEquals(Verdict.Outcome.FAIL, v.verdict());
+    }
+
+    @Test
+    void belowItsLevelTheSchemaCheckIsQuietWithoutARegistryAndANoticeWhenUnreachable() {
+        Verdict none = checkAtLevelOne(null);
+        assertEquals(1, none.level());
+        assertTrue(control(none, "schema-compatible").isEmpty(), none.controls().toString());
+        assertTrue(none.notices().isEmpty(), none.notices().toString());
+        Verdict down = checkAtLevelOne(new FakeRegistry(io.github.gennady73.castle.schema.SchemaRegistry.Answer.of(
+                io.github.gennady73.castle.schema.SchemaRegistry.Result.UNAVAILABLE, "HTTP 503")));
+        assertEquals(Verdict.Outcome.PASS, down.verdict(), down.controls().toString());
+        assertTrue(down.notices().stream().anyMatch(n -> n.contains("HTTP 503")), down.notices().toString());
+    }
 }

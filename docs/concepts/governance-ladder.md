@@ -141,7 +141,9 @@ controls proposal added `replication-floor`, `principal-declared`, `group-naming
 `max.message.bytes`. Phase B added `throughput-budget` (peak write load per topic from
 `x-castle-rates` against `limits.maxBytesPerSecond`) and `schema-compatible` (asks the schema
 registry, see [running in CI](../running-in-ci.md#schema-compatibility)). Both fail from level 3
-when their data is missing, and add a notice below it.
+when their data is missing, and add a notice below it. `schema-compatible` is marked `early` in the catalogue: it
+also runs below level 2 when CI reaches a registry, since an incompatible schema fails the
+deployment at any level.
 
 ### Organization profile
 

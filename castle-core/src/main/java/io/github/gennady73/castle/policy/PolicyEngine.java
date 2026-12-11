@@ -56,7 +56,7 @@ public final class PolicyEngine {
 
         List<Verdict.ControlResult> results = new ArrayList<>();
         List<Verdict.RequiredApproval> approvals = new ArrayList<>();
-        for (Control control : catalogue.upTo(level)) {
+        for (Control control : catalogue.runningAt(level)) {
             if (control.id().equals("model-valid")) {
                 results.add(result(control, read.findings(), null));
                 continue;
@@ -73,6 +73,9 @@ public final class PolicyEngine {
                 List<Finding> findings = new ArrayList<>();
                 String evidence = runMachine(control, ctx, findings);
                 if (SKIPPED.equals(evidence) && findings.isEmpty()) {
+                    if (control.level() > level) {
+                        continue; // an early control with nothing to check stays out of a lower level's verdict
+                    }
                     results.add(new Verdict.ControlResult(control.id(), control.intent(), control.level(), control.by(),
                             Verdict.Status.NOT_APPLICABLE, List.of(), null));
                 } else {
@@ -287,11 +290,14 @@ public final class PolicyEngine {
      *
      * @return evidence: the registry and the answer per subject
      */
+    /** The level of {@code schema-compatible}; below it the control runs early, without the offline notice. */
+    private static final int SCHEMA_COMPATIBLE_LEVEL = 2;
+
     private static String schemaCompatible(Context ctx, List<Finding> out) {
         boolean writes = ctx.model.operations().stream().anyMatch(CastleModel.Operation::isSend);
         SchemaRegistry registry = ctx.sources.registry();
         if (registry == null) {
-            if (writes && ctx.profile.registryUrl() != null) {
+            if (writes && ctx.profile.registryUrl() != null && ctx.level >= SCHEMA_COMPATIBLE_LEVEL) {
                 ctx.notices.add("schema-compatible not checked: the profile names a registry, but this check ran "
                         + "without it (offline)");
             }
