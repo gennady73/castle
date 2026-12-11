@@ -90,7 +90,8 @@ public final class PolicyEngine {
         boolean failed = results.stream().anyMatch(r -> r.status() == Verdict.Status.FAIL);
         Verdict.Outcome outcome = failed ? Verdict.Outcome.FAIL
                 : approvals.isEmpty() ? Verdict.Outcome.PASS : Verdict.Outcome.NEEDS_APPROVAL;
-        return new Verdict(Castle.VERSION, modelName, read.model().hash(), catalog.contentHash(), outcome, level,
+        return new Verdict(Castle.VERSION, modelName, read.model().hash(), catalog.contentHash(),
+                profile.contentHash(), outcome, level,
                 List.copyOf(reasons), List.copyOf(results), List.copyOf(approvals), notices(catalog, ctx.notices));
     }
 

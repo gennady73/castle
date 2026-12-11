@@ -1,5 +1,6 @@
 package io.github.gennady73.castle.policy;
 
+import com.fasterxml.jackson.annotation.JsonValue;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -54,6 +55,7 @@ public final class NamingTemplate {
         return new NamingTemplate(template);
     }
 
+    @JsonValue
     public String template() {
         return template;
     }

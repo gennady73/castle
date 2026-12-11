@@ -12,6 +12,18 @@ inputs:
   catalog:
     description: Catalog snapshot.
     default: platform/catalog.json
+  platform-repository:
+    description: >-
+      Repository (owner/name) that holds the profile and catalog, which pull request authors can't
+      push to (ADR 0014). When set, profile and catalog are paths in it, read at platform-ref, and
+      the pull request's own copies are ignored. Empty reads them from the pull request's checkout.
+    default: ""
+  platform-ref:
+    description: Branch or tag of platform-repository.
+    default: main
+  platform-token:
+    description: Token that can read platform-repository (the default token reads only this repository).
+    default: ${{ github.token }}
   jar-url:
     description: Where to download castle.jar. Leave empty when castle.jar is already at jar-path.
     default: ""
@@ -54,6 +66,33 @@ runs:
       if: inputs.jar-url != ''
       shell: bash
       run: curl -fsSL -o "${{ inputs.jar-path }}" "${{ inputs.jar-url }}"
+    - name: Fetch platform rules
+      if: inputs.platform-repository != ''
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ inputs.platform-repository }}
+        ref: ${{ inputs.platform-ref }}
+        token: ${{ inputs.platform-token }}
+        path: .castle-platform
+        persist-credentials: false
+    - name: Resolve rules
+      id: rules
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform-repository }}
+        PLATFORM_REF: ${{ inputs.platform-ref }}
+        PROFILE: ${{ inputs.profile }}
+        CATALOG: ${{ inputs.catalog }}
+      run: |
+        if [ -n "$PLATFORM" ]; then
+          echo "profile=.castle-platform/$PROFILE" >> "$GITHUB_OUTPUT"
+          echo "catalog=.castle-platform/$CATALOG" >> "$GITHUB_OUTPUT"
+          echo "Castle rules from $PLATFORM@$PLATFORM_REF ($(git -C .castle-platform rev-parse HEAD))"
+        else
+          echo "profile=$PROFILE" >> "$GITHUB_OUTPUT"
+          echo "catalog=$CATALOG" >> "$GITHUB_OUTPUT"
+          echo "::warning::Castle reads the profile and catalog from the pull request's own checkout, so the pull request can change its rules. Set platform-repository (ADR 0014)."
+        fi
     - name: Validate AsyncAPI
       if: inputs.asyncapi-validate == 'true'
       shell: bash
@@ -70,8 +109,8 @@ runs:
       env:
         CASTLE_JAR: ${{ inputs.jar-path }}
         CASTLE_MODEL: ${{ inputs.model }}
-        CASTLE_PROFILE: ${{ inputs.profile }}
-        CASTLE_CATALOG: ${{ inputs.catalog }}
+        CASTLE_PROFILE: ${{ steps.rules.outputs.profile }}
+        CASTLE_CATALOG: ${{ steps.rules.outputs.catalog }}
         GITHUB_TOKEN: ${{ inputs.token }}
       run: |
         mkdir -p castle
@@ -98,8 +137,8 @@ runs:
       env:
         CASTLE_JAR: ${{ inputs.jar-path }}
         CASTLE_MODEL: ${{ inputs.model }}
-        CASTLE_PROFILE: ${{ inputs.profile }}
-        CASTLE_CATALOG: ${{ inputs.catalog }}
+        CASTLE_PROFILE: ${{ steps.rules.outputs.profile }}
+        CASTLE_CATALOG: ${{ steps.rules.outputs.catalog }}
         DIR: ${{ inputs.generated-dir }}
         TARGETS: ${{ inputs.generate-targets }}
       run: |
@@ -113,7 +152,7 @@ runs:
       shell: bash
       env:
         CASTLE_JAR: ${{ inputs.jar-path }}
-        CASTLE_CATALOG: ${{ inputs.catalog }}
+        CASTLE_CATALOG: ${{ steps.rules.outputs.catalog }}
         GITHUB_TOKEN: ${{ inputs.token }}
       run: |
         flag=--comment

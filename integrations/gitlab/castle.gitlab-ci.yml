@@ -11,6 +11,16 @@ variables:
   CASTLE_IMAGE: eclipse-temurin:21-jre
   CASTLE_JAR_URL: ""                       # where to download castle.jar; empty means use CASTLE_JAR as is
   CASTLE_JAR: castle.jar
+  # Where the rules come from (ADR 0014). Set CASTLE_PLATFORM_PROJECT to a project Developers can't
+  # push to, such as platform/castle-platform: castle-platform fetches the profile and catalog from
+  # it at CASTLE_PLATFORM_REF, and every Castle job uses those, never the merge request's copies.
+  # Empty means CASTLE_PROFILE and CASTLE_CATALOG are read from the merge request's own branch,
+  # which that merge request can change; the check report then says so.
+  CASTLE_PLATFORM_PROJECT: ""
+  CASTLE_PLATFORM_REF: main                # a branch or tag of the platform project
+  CASTLE_PLATFORM_PROFILE: profile.yaml    # path in the platform project
+  CASTLE_PLATFORM_CATALOG: catalog.json    # path in the platform project
+  CASTLE_GIT_IMAGE: alpine/git:2.49.1
   CASTLE_PROFILE: platform/profile.yaml
   CASTLE_CATALOG: platform/catalog.json
   CASTLE_MODEL: ""                         # the model this merge request changes
@@ -32,10 +42,53 @@ variables:
         curl -fsSL -o "$CASTLE_JAR" "$CASTLE_JAR_URL" || wget -q -O "$CASTLE_JAR" "$CASTLE_JAR_URL"
       fi
     - castle() { java -jar "$CASTLE_JAR" "$@"; }
+    # Use the rules castle-platform fetched in this pipeline. The pipeline id guards against a
+    # merge request that commits its own .castle-platform/ and a job that lost castle-platform
+    # from its needs: either way the job stops instead of reading the merge request's rules.
+    - |
+      if [ -n "$CASTLE_PLATFORM_PROJECT" ]; then
+        if [ "$(sed -n 's/^pipeline=//p' .castle-platform/source 2>/dev/null)" != "$CI_PIPELINE_ID" ]; then
+          echo "castle: no profile and catalog from castle-platform in this pipeline; keep castle-platform in this job's needs" >&2
+          exit 1
+        fi
+        CASTLE_PROFILE=.castle-platform/profile.yaml
+        CASTLE_CATALOG=.castle-platform/catalog.json
+        sed 's/^/castle: rules from /' .castle-platform/source
+      fi
+
+# Fetches the profile and catalog from the platform project with the job token. Needs read access
+# for the people who run pipelines, and the service project in the platform project's job token
+# allowlist (Settings > CI/CD > Job token permissions).
+castle-platform:
+  stage: .pre
+  image:
+    name: $CASTLE_GIT_IMAGE
+    entrypoint: [""]
+  rules:
+    - if: $CASTLE_PLATFORM_PROJECT && ($CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "schedule")
+  variables:
+    GIT_STRATEGY: none                     # nothing from the merge request is needed here
+  script:
+    - rm -rf .castle-platform && mkdir -p .castle-platform
+    - git clone --quiet --depth 1 --branch "$CASTLE_PLATFORM_REF"
+        "${CI_SERVER_PROTOCOL}://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_FQDN:-$CI_SERVER_HOST}/${CASTLE_PLATFORM_PROJECT}.git"
+        .castle-platform/repo
+    - cp ".castle-platform/repo/$CASTLE_PLATFORM_PROFILE" .castle-platform/profile.yaml
+    - cp ".castle-platform/repo/$CASTLE_PLATFORM_CATALOG" .castle-platform/catalog.json
+    - |
+      { echo "pipeline=$CI_PIPELINE_ID"
+        echo "project=$CASTLE_PLATFORM_PROJECT"
+        echo "ref=$CASTLE_PLATFORM_REF"
+        echo "commit=$(git -C .castle-platform/repo rev-parse HEAD)"; } > .castle-platform/source
+    - cat .castle-platform/source
+  artifacts:
+    paths: [.castle-platform/profile.yaml, .castle-platform/catalog.json, .castle-platform/source]
+    expire_in: 30 days
 
 castle-check:
   extends: .castle
   stage: test
+  needs: [{job: castle-platform, optional: true}]
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL
   script:
@@ -51,6 +104,10 @@ castle-check:
         { printf '### Castle check: ERROR\n\nCastle could not check `%s` (exit %s):\n\n```\n' "$CASTLE_MODEL" "$rc"
           head -c 2000 castle/error.txt
           printf '\n```\n\nJob log: %s\n' "$CI_JOB_URL"; } > castle/report.md
+      fi
+    - |
+      if [ -z "$CASTLE_PLATFORM_PROJECT" ]; then
+        printf '\n> **Warning:** the profile and catalog were read from this merge request'"'"'s own branch, so it can change the rules it is checked against. Set `CASTLE_PLATFORM_PROJECT` (ADR 0014).\n' >> castle/report.md
       fi
     - cat castle/report.md
     - castle gitlab note --file castle/report.md --name check
@@ -88,6 +145,7 @@ castle-validate:
 castle-generated:
   extends: .castle
   stage: test
+  needs: [{job: castle-platform, optional: true}]
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL && $CASTLE_GENERATED_DIR
   script:
@@ -102,7 +160,7 @@ castle-generated:
 castle-approvals:
   extends: .castle
   stage: test
-  needs: [castle-check]
+  needs: [castle-check, {job: castle-platform, optional: true}]
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL
   # Fails while approvals are missing, so "Pipelines must succeed" blocks the merge.
@@ -113,6 +171,7 @@ castle-approvals:
 castle-sweep:
   extends: .castle
   stage: test
+  needs: [{job: castle-platform, optional: true}]
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_SWEEP == "true"
   script:

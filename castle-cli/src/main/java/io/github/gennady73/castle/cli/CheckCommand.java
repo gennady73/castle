@@ -89,6 +89,7 @@ final class CheckCommand implements Callable<Integer> {
         w.printf("### Castle check: %s at level %d%n%n", v.verdict(), v.level());
         w.printf("Level reasons: %s%n%n", String.join("; ", v.levelReasons()));
         w.printf("Model `%s`, hash `%s`%n%n", model, v.modelHash());
+        w.printf("Rules: profile `%s`, catalog `%s`%n%n", v.profileHash(), v.catalogHash());
         for (String n : v.notices()) {
             w.printf("> **Notice:** %s%n%n", md(n));
         }
@@ -122,6 +123,7 @@ final class CheckCommand implements Callable<Integer> {
     private void printText(PrintWriter w, Verdict v) {
         w.printf("%s  level %d  (%s)%n", v.verdict(), v.level(), String.join("; ", v.levelReasons()));
         w.printf("model %s%n", v.modelHash());
+        w.printf("profile %s  catalog %s%n", v.profileHash(), v.catalogHash());
         v.notices().forEach(n -> w.printf("! %s%n", n));
         for (Verdict.ControlResult c : v.controls()) {
             String mark = switch (c.status()) {

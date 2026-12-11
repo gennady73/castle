@@ -1,6 +1,7 @@
 package io.github.gennady73.castle;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.gennady73.castle.catalog.Catalog;
@@ -148,6 +149,16 @@ class PolicyEngineTest {
         Verdict v = check(Fixtures.warehouse());
         assertEquals(catalog.contentHash(), v.catalogHash());
         assertTrue(v.notices().isEmpty());
+    }
+
+    @Test
+    void verdictCarriesTheProfileHashWhichChangesWithTheRules() {
+        Verdict v = check(Fixtures.warehouse());
+        assertEquals(profile.contentHash(), v.profileHash());
+        assertTrue(v.profileHash().startsWith("sha256:"));
+        Profile weaker = Profile.fromYaml("default: 0\n");
+        assertNotEquals(v.profileHash(), castle.check("model.yaml", Fixtures.warehouse(), weaker, catalog).profileHash());
+        assertEquals(Profile.fromYaml("# a comment\ndefault: 0\n").contentHash(), weaker.contentHash());
     }
 
     @Test

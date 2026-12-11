@@ -1,5 +1,6 @@
 package io.github.gennady73.castle.policy;
 
+import io.github.gennady73.castle.model.Canonical;
 import io.github.gennady73.castle.model.YamlLoader;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -110,6 +111,14 @@ public record Profile(
                 Map.of("human:data-owner", OWNER_TEAM),
                 Naming.DEFAULT,
                 null);
+    }
+
+    /**
+     * The hash recorded in every verdict as {@code profileHash}, so a reviewer can see which rules
+     * a verdict was made under. Taken over the parsed profile, so comments and key order don't count.
+     */
+    public String contentHash() {
+        return Canonical.hash(this);
     }
 
     /** Team id behind a role such as {@code human:security}, or {@link #OWNER_TEAM}. */

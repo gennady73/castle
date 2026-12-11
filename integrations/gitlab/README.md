@@ -39,19 +39,28 @@ the API and decides with its own rules.
    `warehouse-service.yml@platform/castle-pipelines`. This setting is in every tier. That file
    includes `castle.gitlab-ci.yml` and sets the variables below; it may `include` the
    service's own jobs, but jobs defined in the file itself win over included ones.
-3. **Set the variables** `CASTLE_MODEL`, `CASTLE_PROFILE`, `CASTLE_CATALOG`, and
-   `CASTLE_JAR_URL` or `CASTLE_IMAGE`.
-4. **Create a project access token** with the `api` scope and the Developer role (the sweep
+3. **Keep the rules out of the merge request's reach too** (ADR 0014). Put `profile.yaml` and
+   `catalog.json` in a platform project that Developers can read but not push to (it can be the
+   same project as step 2) and set `CASTLE_PLATFORM_PROJECT`, for example
+   `platform/castle-platform`, and `CASTLE_PLATFORM_REF`. The `castle-platform` job clones it
+   with the job token, so add the service project to the platform project's allowlist in
+   **Settings > CI/CD > Job token permissions**. `CASTLE_PLATFORM_PROFILE` and
+   `CASTLE_PLATFORM_CATALOG` are the paths in that project. If you override a Castle job's
+   `needs`, keep `castle-platform` in it. Without `CASTLE_PLATFORM_PROJECT`, Castle reads
+   `CASTLE_PROFILE` and `CASTLE_CATALOG` from the merge request's branch and its report warns
+   that the merge request can change its own rules.
+4. **Set the variables** `CASTLE_MODEL` and `CASTLE_JAR_URL` or `CASTLE_IMAGE`.
+5. **Create a project access token** with the `api` scope and the Developer role (the sweep
    retries jobs). Store it as a **masked** CI/CD variable named `CASTLE_GITLAB_TOKEN`. Do not
    make it protected: GitLab passes protected variables only to pipelines on protected
    branches, and merge request branches usually aren't, so every Castle job would fail with
    "No GitLab token". Because the variable is not protected, any job in the pipeline can read
    it, which is one more reason for step 2.
-5. In **Settings > Merge requests**, turn on **Pipelines must succeed**.
-6. **Let the people who merge actually merge.** If `main` is protected with "Allowed to merge:
+6. In **Settings > Merge requests**, turn on **Pipelines must succeed**.
+7. **Let the people who merge actually merge.** If `main` is protected with "Allowed to merge:
    Maintainers", Developers who wrote the change can't merge it even when Castle passes.
    Decide who merges; Castle doesn't change that.
-7. In **Build > Pipeline schedules**, add a schedule on the default branch with the variable
+8. In **Build > Pipeline schedules**, add a schedule on the default branch with the variable
    `CASTLE_SWEEP=true`, for example `*/5 * * * *`. GitLab starts scheduled pipelines on its
    own timer, so in practice the sweep runs about every 10 minutes on a default install.
 
