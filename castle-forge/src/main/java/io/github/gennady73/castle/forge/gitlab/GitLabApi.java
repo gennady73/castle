@@ -39,6 +39,10 @@ public class GitLabApi {
     public record Note(long id, String body) {
     }
 
+    /** A file in the repository: its text and the last commit that changed it. */
+    public record RepoFile(String content, String lastCommitId) {
+    }
+
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final String base;
     private final String project;
@@ -152,6 +156,41 @@ public class GitLabApi {
         send(jsonRequest(p("/merge_requests/" + iid + "/notes/" + noteId)).method("PUT", body(body)));
     }
 
+    /** The file at {@code path} on {@code branch}, or empty when it doesn't exist there. */
+    public Optional<RepoFile> file(String branch, String path) throws IOException, InterruptedException {
+        HttpResponse<String> res = exchange(HttpRequest.newBuilder(URI.create(p("/repository/files/"
+                + URLEncoder.encode(path, StandardCharsets.UTF_8) + "?ref=" + URLEncoder.encode(branch, StandardCharsets.UTF_8)))).GET());
+        if (res.statusCode() == 404) {
+            return Optional.empty();
+        }
+        check(res);
+        JsonNode n = JSON.readTree(res.body());
+        String content = new String(java.util.Base64.getMimeDecoder().decode(n.path("content").asText("")),
+                StandardCharsets.UTF_8);
+        return Optional.of(new RepoFile(content, n.path("last_commit_id").asText(null)));
+    }
+
+    /**
+     * Commits one file to {@code branch}. With {@code previous}, the commit is refused when the
+     * file changed since it was read, so a concurrent edit is never overwritten.
+     *
+     * @return the new commit's id
+     */
+    public String commitFile(String branch, String path, String content, String message, RepoFile previous)
+            throws IOException, InterruptedException {
+        Map<String, Object> action = new java.util.LinkedHashMap<>();
+        action.put("action", previous == null ? "create" : "update");
+        action.put("file_path", path);
+        action.put("content", content);
+        if (previous != null && previous.lastCommitId() != null) {
+            action.put("last_commit_id", previous.lastCommitId());
+        }
+        String json = JSON.writeValueAsString(Map.of("branch", branch, "commit_message", message,
+                "actions", List.of(action)));
+        String res = send(jsonRequest(p("/repository/commits")).method("POST", HttpRequest.BodyPublishers.ofString(json)));
+        return JSON.readTree(res).path("id").asText();
+    }
+
     private static HttpRequest.BodyPublisher body(String body) throws IOException {
         return HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(Map.of("body", body)));
     }
@@ -179,12 +218,20 @@ public class GitLabApi {
     }
 
     private String send(HttpRequest.Builder req) throws IOException, InterruptedException {
+        HttpResponse<String> res = exchange(req);
+        check(res);
+        return res.body();
+    }
+
+    private HttpResponse<String> exchange(HttpRequest.Builder req) throws IOException, InterruptedException {
         HttpRequest r = req.timeout(Duration.ofSeconds(30)).header("PRIVATE-TOKEN", token)
                 .header("Accept", "application/json").build();
-        HttpResponse<String> res = client.send(r, HttpResponse.BodyHandlers.ofString());
+        return client.send(r, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static void check(HttpResponse<String> res) throws IOException {
         if (res.statusCode() / 100 != 2) {
-            throw new IOException(r.method() + " " + r.uri() + " returned HTTP " + res.statusCode());
+            throw new IOException(res.request().method() + " " + res.request().uri() + " returned HTTP " + res.statusCode());
         }
-        return res.body();
     }
 }

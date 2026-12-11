@@ -299,4 +299,71 @@ class CastleCliTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void gitlabCommitWritesTheFileOnlyWhenItChanged(@TempDir Path tmp) throws Exception {
+        Path file = tmp.resolve("catalog.json");
+        java.nio.file.Files.writeString(file, "{\"v\":2}\n");
+        String p = "/api/v4/projects/9";
+        java.util.Map<String, String> routes = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.List<String> writes = new java.util.concurrent.CopyOnWriteArrayList<>();
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", ex -> {
+            String key = ex.getRequestURI().getRawPath() + "?" + ex.getRequestURI().getRawQuery();
+            String body;
+            int status = 200;
+            if (ex.getRequestMethod().equals("GET")) {
+                body = routes.get(key);
+                if (body == null) {
+                    status = 404;
+                    body = "{}";
+                }
+            } else {
+                writes.add(ex.getRequestMethod() + " " + ex.getRequestURI().getRawPath() + " "
+                        + new String(ex.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+                body = "{\"id\":\"c0ffee\"}";
+            }
+            byte[] b = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(status, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        server.start();
+        var previous = GitLabCommand.env;
+        java.util.Map<String, String> env = java.util.Map.of(
+                "CI_API_V4_URL", "http://127.0.0.1:" + server.getAddress().getPort() + "/api/v4",
+                "CI_PROJECT_ID", "9", "CI_DEFAULT_BRANCH", "main", "CASTLE_CATALOG_TOKEN", "t");
+        GitLabCommand.env = env::get;
+        String fileRoute = p + "/repository/files/platform%2Fcatalog.json?ref=main";
+        String[] args = {"gitlab", "commit", "--file", file.toString(), "--path", "platform/catalog.json",
+                "--token-env", "CASTLE_CATALOG_TOKEN"};
+        try {
+            // Not on the branch yet: created.
+            assertEquals(CastleCli.EXIT_PASS, run(args));
+            assertTrue(out.toString().contains("committed platform/catalog.json to main: c0ffee"), out.toString());
+            assertEquals(1, writes.size());
+            assertTrue(writes.get(0).startsWith("POST " + p + "/repository/commits "), writes.get(0));
+            assertTrue(writes.get(0).contains("\"action\":\"create\""), writes.get(0));
+
+            // Same content on the branch: nothing is written.
+            routes.put(fileRoute, "{\"content\":\"" + java.util.Base64.getEncoder().encodeToString(
+                    "{\"v\":2}\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)) + "\",\"last_commit_id\":\"aaa\"}");
+            writes.clear();
+            assertEquals(CastleCli.EXIT_PASS, run(args));
+            assertTrue(out.toString().contains("unchanged platform/catalog.json on main"), out.toString());
+            assertTrue(writes.isEmpty(), writes.toString());
+
+            // Different content: updated, guarded by the commit it was read at.
+            routes.put(fileRoute, "{\"content\":\"" + java.util.Base64.getEncoder().encodeToString(
+                    "{\"v\":1}\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)) + "\",\"last_commit_id\":\"aaa\"}");
+            assertEquals(CastleCli.EXIT_PASS, run(args));
+            assertEquals(1, writes.size());
+            assertTrue(writes.get(0).contains("\"action\":\"update\"") && writes.get(0).contains("\"last_commit_id\":\"aaa\""),
+                    writes.get(0));
+        } finally {
+            GitLabCommand.env = previous;
+            server.stop(0);
+        }
+    }
 }

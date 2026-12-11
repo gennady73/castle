@@ -70,6 +70,24 @@ Set `CASTLE_GENERATED_DIR` (for example `gitops/prod`) and `CASTLE_GENERATE_TARG
 example `strimzi registry`) and the `castle-generated` job fails when the files the merge
 request carries under `<dir>/<target>` differ from what `castle generate` produces (ADR 0013).
 
+## Keeping the catalog current
+
+`castle-catalog` rebuilds `catalog.json` from `catalog-sources.yaml` and commits it when its
+content changed. Run it in the project that holds the catalog sources:
+
+1. Create a project access token with the `api` scope and a role that may push to the default
+   branch, and store it as a masked CI/CD variable named `CASTLE_CATALOG_TOKEN`. Make it
+   protected: the job only runs on the default branch.
+2. Add a schedule on the default branch with `CASTLE_CATALOG_REFRESH=true`, for example hourly.
+3. Optionally, set `CASTLE_CATALOG_PROJECT` in each service project to the catalog's project.
+   `castle-catalog-refresh` then starts `castle-catalog` there after every merge, so new topics
+   reach the catalog within minutes.
+
+When each service project carries its own generated `KafkaTopic` files (ADR 0013), list them
+in the sources with `topics.strimzi.gitlab` (a group or a list of projects and the GitOps
+folder); see [the catalog](../../docs/concepts/catalog.md). The token named by its `tokenEnv`
+needs `read_api` on those projects.
+
 ## What approvers see
 
 - Castle updates two notes on the merge request: the check report and the approvals state.

@@ -30,6 +30,12 @@ variables:
   # fails when they differ from what castle generate produces. Empty means skip.
   CASTLE_GENERATED_DIR: ""                 # for example gitops/prod; each target writes to <dir>/<target>
   CASTLE_GENERATE_TARGETS: strimzi
+  # castle-catalog: rebuilds the catalog and commits it when it changed (ADR 0009). Runs in the
+  # project that holds catalog-sources.yaml, from a schedule or a trigger with CASTLE_CATALOG_REFRESH=true.
+  CASTLE_CATALOG_SOURCES: platform/catalog-sources.yaml
+  # castle-catalog-refresh: set in service projects to trigger castle-catalog in this project
+  # after every merge to the default branch. Empty means no trigger.
+  CASTLE_CATALOG_PROJECT: ""
   CASTLE_ASYNCAPI_VALIDATE: "true"
   CASTLE_ASYNCAPI_IMAGE: node:22
   CASTLE_ASYNCAPI: npx --yes @asyncapi/cli@6.3.1
@@ -176,3 +182,36 @@ castle-sweep:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_SWEEP == "true"
   script:
     - castle gitlab sweep --catalog "$CASTLE_CATALOG"
+
+# Rebuilds catalog.json from catalog-sources.yaml and commits it through the API only when its
+# content changed, so no git is needed in the image and no empty commits pile up. Commits to the
+# default branch need CASTLE_CATALOG_TOKEN: a project access token with the api scope and a role
+# allowed to push there. Its own commit starts no rebuild: the job runs only from schedules and
+# triggers.
+castle-catalog:
+  extends: .castle
+  stage: test
+  rules:
+    - if: $CASTLE_CATALOG_REFRESH == "true" && ($CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "pipeline" || $CI_PIPELINE_SOURCE == "trigger" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")
+  script:
+    - castle catalog build --config "$CASTLE_CATALOG_SOURCES" --out "$CASTLE_CATALOG"
+    - castle gitlab commit --file "$CASTLE_CATALOG" --branch "$CI_DEFAULT_BRANCH" --token-env CASTLE_CATALOG_TOKEN
+        --message "Refresh catalog after pipeline $CI_PIPELINE_ID (castle)"
+  resource_group: castle-catalog          # one rebuild at a time
+  artifacts:
+    paths: ["$CASTLE_CATALOG"]
+    expire_in: 7 days
+
+# In a service project: after a merge to the default branch, start castle-catalog in
+# CASTLE_CATALOG_PROJECT so the catalog sees the new topics within minutes, not at the next schedule.
+# The person who merges needs the Developer role there to start its pipeline.
+castle-catalog-refresh:
+  stage: test
+  rules:
+    - if: $CASTLE_CATALOG_PROJECT && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  inherit:
+    variables: false                      # pass this project's Castle settings on to nobody
+  variables:
+    CASTLE_CATALOG_REFRESH: "true"
+  trigger:
+    project: $CASTLE_CATALOG_PROJECT

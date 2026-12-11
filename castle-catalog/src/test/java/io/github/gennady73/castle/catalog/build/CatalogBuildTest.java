@@ -213,4 +213,49 @@ class CatalogBuildTest {
         IOException e = assertThrows(IOException.class, () -> build("teams: { file: teams.yaml }\nbreakGlass: { file: bg.yaml }\n"));
         assertTrue(e.getMessage().contains("reason"));
     }
+
+    @Test
+    void topicsComeFromTheGitOpsFolderOfEveryProjectInAGitLabGroup() throws Exception {
+        teams();
+        String topic = """
+                kind: KafkaTopic
+                metadata:
+                  name: orders.order-created.v1
+                  labels: { castle.io/owner: team-orders, castle.io/classification: internal }
+                spec: { partitions: 6 }
+                """;
+        String p = "/api/v4/projects/";
+        String url = serve(Map.of(
+                "/api/v4/groups/kaas%2Fservices/projects?include_subgroups=true&archived=false&order_by=path&sort=asc"
+                        + "&per_page=100&page=1",
+                "[{\"path_with_namespace\":\"kaas/services/orders\",\"default_branch\":\"main\"},"
+                        + "{\"path_with_namespace\":\"kaas/services/docs\",\"default_branch\":\"main\"}]",
+                p + "kaas%2Fwarehouse", "{\"path_with_namespace\":\"kaas/warehouse\",\"default_branch\":\"trunk\"}",
+                p + "kaas%2Fservices%2Forders/repository/tree?path=gitops%2Fprod&ref=main&recursive=true&per_page=100&page=1",
+                "[{\"type\":\"tree\",\"path\":\"gitops/prod/strimzi\"},"
+                        + "{\"type\":\"blob\",\"path\":\"gitops/prod/strimzi/orders.yaml\"},"
+                        + "{\"type\":\"blob\",\"path\":\"gitops/prod/README.md\"}]",
+                p + "kaas%2Fservices%2Forders/repository/files/gitops%2Fprod%2Fstrimzi%2Forders.yaml/raw?ref=main", topic,
+                p + "kaas%2Fwarehouse/repository/tree?path=gitops%2Fprod&ref=trunk&recursive=true&per_page=100&page=1",
+                "[{\"type\":\"blob\",\"path\":\"gitops/prod/w.yml\"}]",
+                p + "kaas%2Fwarehouse/repository/files/gitops%2Fprod%2Fw.yml/raw?ref=trunk",
+                "kind: KafkaTopic\nmetadata: { name: warehouse.stock.v1, labels: { castle.io/owner: team-warehouse } }\n"));
+        // kaas/services/docs has no gitops/prod: the fake answers 404 and the project is skipped.
+        Catalog c = build("teams: { file: teams.yaml }\ntopics: { strimzi: { gitlab: { url: '" + url
+                + "', tokenEnv: T, group: kaas/services, projects: [kaas/warehouse], path: gitops/prod } } }\n");
+        assertEquals(List.of("orders.order-created.v1", "warehouse.stock.v1"),
+                c.topics().stream().map(Catalog.Topic::name).toList());
+        assertEquals("team-warehouse", c.topic("warehouse.stock.v1").orElseThrow().owner());
+        assertEquals("secret", seenHeaders.get("private-token"));
+    }
+
+    @Test
+    void gitLabTopicsNeedAGroupOrProjects() throws Exception {
+        teams();
+        write("catalog-sources.yaml", "teams: { file: teams.yaml }\n"
+                + "topics: { strimzi: { gitlab: { url: 'http://x', path: gitops/prod } } }\n");
+        IOException e = assertThrows(IOException.class,
+                () -> CatalogSourcesConfig.load(dir.resolve("catalog-sources.yaml"), k -> null));
+        assertTrue(e.getMessage().contains("group or projects"), e.getMessage());
+    }
 }
