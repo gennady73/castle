@@ -61,14 +61,58 @@ public final class HttpSchemaRegistry implements SchemaRegistry {
         try {
             res = client.send(req.build(), HttpResponse.BodyHandlers.ofString());
         } catch (IOException e) {
-            return Answer.of(Result.UNAVAILABLE, "cannot reach " + url + ": " + e.getMessage());
+            return Answer.of(Result.UNAVAILABLE, "cannot reach " + url + ": " + reason(e));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return Answer.of(Result.UNAVAILABLE, "interrupted");
         } catch (IllegalArgumentException e) {
             return Answer.of(Result.UNAVAILABLE, "bad registry URL '" + url + "': " + e.getMessage());
         }
-        return interpret(res.statusCode(), res.body());
+        Answer answer = interpret(res.statusCode(), res.body());
+        if (answer.result() == Result.COMPATIBLE && !hasVersions(subject.name())) {
+            // Apicurio answers 200 "compatible" for a subject it doesn't have; Confluent answers 404.
+            return Answer.of(Result.NEW_SUBJECT);
+        }
+        return answer;
+    }
+
+    /** Whether the subject has versions; true when unsure, so a compatible answer stands as is. */
+    private boolean hasVersions(String subject) {
+        HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(url + "/subjects/"
+                        + URLEncoder.encode(subject, StandardCharsets.UTF_8).replace("+", "%20") + "/versions"))
+                .timeout(Duration.ofSeconds(20))
+                .header("Accept", "application/vnd.schemaregistry.v1+json, application/json")
+                .GET();
+        if (authorization != null) {
+            req.header("Authorization", authorization);
+        }
+        try {
+            HttpResponse<String> res = client.send(req.build(), HttpResponse.BodyHandlers.ofString());
+            return res.statusCode() != 404;
+        } catch (IOException e) {
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return true;
+        }
+    }
+
+    /** A readable reason: some connection errors carry no message, only their type. */
+    static String reason(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof java.net.ConnectException && (t.getMessage() == null || t.getMessage().isBlank())) {
+                return "connection refused";
+            }
+            if (t instanceof java.net.http.HttpTimeoutException) {
+                return "timed out";
+            }
+        }
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t.getMessage() != null && !t.getMessage().isBlank()) {
+                return t.getMessage();
+            }
+        }
+        return e.getClass().getSimpleName();
     }
 
     /** Maps the registry's answer. Package-private for tests. */
