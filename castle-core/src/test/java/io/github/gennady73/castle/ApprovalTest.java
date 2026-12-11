@@ -20,6 +20,7 @@ class ApprovalTest {
     void teammateApprovalDoesNotSatisfyTheDataOwner() {
         ApprovalResult r = castle.approvals(verdict, new Approvals("wen", null, List.of("will")), catalog);
         assertEquals(ApprovalResult.Outcome.WAITING, r.outcome());
+        assertTrue(r.messages().contains("Not counted, not a member of team-orders: will."), r.messages().toString());
     }
 
     @Test
@@ -27,6 +28,7 @@ class ApprovalTest {
         ApprovalResult r = castle.approvals(verdict, new Approvals("wen", null, List.of("will", "olivia")), catalog);
         assertEquals(ApprovalResult.Outcome.MERGEABLE, r.outcome());
         assertEquals("olivia", r.items().get(0).satisfiedBy());
+        assertTrue(r.messages().stream().anyMatch(m -> m.contains("will")), r.messages().toString());
     }
 
     @Test

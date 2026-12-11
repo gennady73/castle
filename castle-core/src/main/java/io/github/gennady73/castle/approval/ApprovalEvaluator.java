@@ -57,6 +57,20 @@ public final class ApprovalEvaluator {
                     "Level " + verdict.level() + " needs at least one independent approval", by));
         }
 
+        // Say which approvals counted for nothing, so a teammate's Approve doesn't look like
+        // progress (found in the end-to-end sandbox run: the note only kept saying "waiting").
+        if (!needsIndependent && !verdict.requiredApprovals().isEmpty()) {
+            List<String> required = verdict.requiredApprovals().stream()
+                    .map(Verdict.RequiredApproval::team).distinct().toList();
+            List<String> unused = eligible.stream()
+                    .filter(a -> required.stream().noneMatch(t -> catalog.team(t).map(x -> x.hasMember(a)).orElse(false)))
+                    .toList();
+            if (!unused.isEmpty()) {
+                messages.add("Not counted, not a member of " + String.join(" or ", required) + ": "
+                        + String.join(", ", unused) + ".");
+            }
+        }
+
         boolean all = items.stream().allMatch(ApprovalResult.Item::satisfied);
         return new ApprovalResult(all ? ApprovalResult.Outcome.MERGEABLE : ApprovalResult.Outcome.WAITING,
                 verdict.modelHash(), List.copyOf(items), List.copyOf(messages));
