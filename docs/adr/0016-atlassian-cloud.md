@@ -36,6 +36,9 @@ add something without becoming a second place where decisions are made.
      title. Jira drops HTML comments, so the marker shows as a short code line at the top.
    - Bodies are converted from Markdown to ADF. Grants to confirm become action items people tick;
      a site that refuses them gets plain "☐" bullets.
+   - Jira's search is eventually consistent. Before opening an issue Castle waits a few seconds and
+     looks once more, and the GitLab template runs these jobs in one `resource_group`, so a quick
+     rerun does not open a duplicate (seen in the first live run).
    - Secrets only from the environment: `CASTLE_JIRA_USER` and `CASTLE_JIRA_TOKEN` (the same
      Atlassian token as Confluence may be used); `CASTLE_JIRA_URL` and `CASTLE_JIRA_PROJECT` name
      the site and project.

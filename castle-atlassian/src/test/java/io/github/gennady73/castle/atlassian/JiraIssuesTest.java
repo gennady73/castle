@@ -40,6 +40,7 @@ class JiraIssuesTest {
     private final List<JsonNode> comments = new ArrayList<>();
     private String lastJql;
     private boolean refuseTaskLists;
+    private boolean hideOnFirstSearch;
 
     @BeforeEach
     void start() throws Exception {
@@ -66,7 +67,9 @@ class JiraIssuesTest {
             lastJql = URLDecoder.decode(query.replaceAll(".*jql=([^&]*).*", "$1"), StandardCharsets.UTF_8);
             String label = lastJql.replaceAll(".*labels = \"([^\"]+)\".*", "$1");
             ArrayNode list = JSON.createArrayNode();
-            issues.values().stream().filter(i -> i.path("fields").path("labels").toString().contains("\"" + label + "\""))
+            boolean hide = hideOnFirstSearch;
+            hideOnFirstSearch = false;
+            issues.values().stream().filter(i -> !hide).filter(i -> i.path("fields").path("labels").toString().contains("\"" + label + "\""))
                     .forEach(list::add);
             ObjectNode r = JSON.createObjectNode().put("isLast", true);
             r.set("issues", list);
@@ -135,7 +138,7 @@ class JiraIssuesTest {
 
     @Test
     void opensOneJiraIssuePerTeamWithTickableGrants() throws Exception {
-        List<RecertifyRound.Line> lines = new RecertifyRound(new JiraIssues(api, "KAAS", "Task")).run(List.of(review()), NOW, false);
+        List<RecertifyRound.Line> lines = new RecertifyRound(new JiraIssues(api, "KAAS", "Task").settle(java.time.Duration.ZERO)).run(List.of(review()), NOW, false);
         assertEquals("team-orders: opened KAAS-1", lines.get(0).toString());
         assertEquals("project = \"KAAS\" AND labels = \"castle-recertify\" ORDER BY created ASC", lastJql);
         JsonNode f = issues.get("KAAS-1").path("fields");
@@ -147,14 +150,14 @@ class JiraIssuesTest {
         assertTrue(Adf.toText(f.path("description")).startsWith("castle-recertify team=team-orders"));
 
         // The next run finds it by its marker and waits.
-        lines = new RecertifyRound(new JiraIssues(api, "KAAS", "Task")).run(List.of(review()), NOW, false);
+        lines = new RecertifyRound(new JiraIssues(api, "KAAS", "Task").settle(java.time.Duration.ZERO)).run(List.of(review()), NOW, false);
         assertEquals("team-orders: waiting KAAS-1", lines.get(0).toString());
     }
 
     @Test
     void aRecentlyDoneIssueMeansCertified() throws Exception {
         put("KAAS-3", "2027-01-01T09:00:00.000+0200", "done", "2027-01-10T09:00:00.000+0200", "castle-recertify");
-        var lines = new RecertifyRound(new JiraIssues(api, "KAAS", "Task")).run(List.of(review()), NOW, false);
+        var lines = new RecertifyRound(new JiraIssues(api, "KAAS", "Task").settle(java.time.Duration.ZERO)).run(List.of(review()), NOW, false);
         assertTrue(lines.get(0).action().startsWith("certified until 2027-04-10"), lines.toString());
         assertTrue(calls.stream().allMatch(c -> c.startsWith("GET")), calls.toString());
     }
@@ -162,7 +165,7 @@ class JiraIssuesTest {
     @Test
     void anIssueOpenTooLongIsLabelledOverdueAndCommentedOnce() throws Exception {
         put("KAAS-4", "2026-11-01T09:00:00.000+0200", "indeterminate", null, "castle-recertify");
-        JiraIssues jira = new JiraIssues(api, "KAAS", "Task");
+        JiraIssues jira = new JiraIssues(api, "KAAS", "Task").settle(java.time.Duration.ZERO);
         assertEquals("team-orders: overdue KAAS-4", new RecertifyRound(jira).run(List.of(review()), NOW, false).get(0).toString());
         assertEquals(1, comments.size());
         assertTrue(Adf.toText(comments.get(0)).contains("overdue"));
@@ -171,9 +174,21 @@ class JiraIssuesTest {
     }
 
     @Test
+    void aSearchThatHasNotCaughtUpDoesNotOpenADuplicate() throws Exception {
+        // The first search misses the issue a run created a moment ago; the look before creating finds it.
+        put("KAAS-9", "2027-02-28T09:00:00.000+0200", "new", null, "castle-recertify");
+        hideOnFirstSearch = true;
+        var lines = new RecertifyRound(new JiraIssues(api, "KAAS", "Task").settle(java.time.Duration.ZERO))
+                .run(List.of(review()), NOW, false);
+        assertEquals("team-orders: opened KAAS-9", lines.get(0).toString());
+        assertEquals(1, issues.size());
+        assertTrue(calls.stream().noneMatch(c -> c.equals("POST /rest/api/3/issue")), calls.toString());
+    }
+
+    @Test
     void fallsBackToBulletsWhenTheSiteRefusesActionItems() throws Exception {
         refuseTaskLists = true;
-        var lines = new RecertifyRound(new JiraIssues(api, "KAAS", "Task")).run(List.of(review()), NOW, false);
+        var lines = new RecertifyRound(new JiraIssues(api, "KAAS", "Task").settle(java.time.Duration.ZERO)).run(List.of(review()), NOW, false);
         assertEquals("opened", lines.get(0).action());
         String adf = issues.get("KAAS-1").path("fields").path("description").toString();
         assertFalse(adf.contains("taskItem"), adf);
@@ -182,7 +197,7 @@ class JiraIssuesTest {
 
     @Test
     void keepsOneIssuePerScanReport() throws Exception {
-        JiraIssues jira = new JiraIssues(api, "KAAS", "Task");
+        JiraIssues jira = new JiraIssues(api, "KAAS", "Task").settle(java.time.Duration.ZERO);
         String clean = "<!-- castle-no-drift cluster=prod -->\n### Drift on prod\n\nNo drift found.\n";
         assertEquals("nothing to report", ReportIssue.upsert(jira, clean, "Drift on prod", "castle-no-drift", "No drift found."));
         String drift = "<!-- castle-no-drift cluster=prod -->\n### Drift on prod\n\n| Topic | Problem |\n|---|---|\n| `orders.x` | not in Git |\n";

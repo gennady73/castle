@@ -285,6 +285,7 @@ castle-catalog-refresh:
 castle-recertify:
   extends: .castle
   stage: test
+  resource_group: castle-issues
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_RECERTIFY == "true" && $CASTLE_RECERTIFY_GITOPS
   script:
@@ -299,6 +300,7 @@ castle-recertify:
 .castle-scan:
   extends: .castle
   stage: test
+  resource_group: castle-issues
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_SCAN == "true" && $CASTLE_KAFKA_BOOTSTRAP && $CASTLE_SCAN_GITOPS
   variables:
