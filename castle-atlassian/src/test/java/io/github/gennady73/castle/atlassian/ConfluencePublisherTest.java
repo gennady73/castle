@@ -173,7 +173,7 @@ class ConfluencePublisherTest {
     void attachesTheImageWhenAnImageCommandIsSet() throws Exception {
         ConfluencePublisher p = new ConfluencePublisher();
         TopologyPublisher.Result r = p.publish(publication("warehouse"),
-                Map.of("space", "KAAS", "page", "Kafka topology", "image-command", "cp {in} {out}"));
+                Map.of("space", "KAAS", "page", "Kafka topology", "image-command", FakeRenderer.command("copy")));
         assertTrue(r.changed());
         assertEquals(1, attachments.size());
         assertTrue(attachments.get(0).contains("filename=\"castle-topology.svg\""), attachments.get(0));
@@ -188,12 +188,20 @@ class ConfluencePublisherTest {
     void aRendererThatNeverWritesTheSameBytesDoesNotCauseUpdates() throws Exception {
         // Writes a different image on every run, as some renderers do.
         Map<String, String> settings = Map.of("space", "KAAS", "page", "Kafka topology",
-                "image-command", "sh -c date${IFS}+%s%N>{out}");
+                "image-command", FakeRenderer.command("random"));
         ConfluencePublisher p = new ConfluencePublisher();
         assertTrue(p.publish(publication("warehouse"), settings).changed());
         TopologyPublisher.Result again = p.publish(publication("warehouse"), settings);
         assertFalse(again.changed(), again.message());
         assertEquals(1, attachments.size());
+    }
+
+    @Test
+    void splitsTheImageCommandLikeAShellWouldForQuotes() {
+        assertEquals(List.of("C:\\Program Files\\nodejs\\npx.cmd", "-y", "@mermaid-js/mermaid-cli", "-i", "{in}"),
+                ConfluencePublisher.words("  \"C:\\Program Files\\nodejs\\npx.cmd\" -y  @mermaid-js/mermaid-cli -i {in} "));
+        assertEquals(List.of("a", ""), ConfluencePublisher.words("a \"\""));
+        assertThrows(IllegalArgumentException.class, () -> ConfluencePublisher.words("\"open"));
     }
 
     @Test
