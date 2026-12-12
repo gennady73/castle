@@ -22,7 +22,7 @@ import java.util.function.Function;
  * default the publication's title), {@code parent} (a parent page id), {@code url} (the site, else
  * {@code CASTLE_CONFLUENCE_URL}), {@code image-command} (a command that turns the rendered text
  * into an image, with {@code {in}} and {@code {out}} for the two files, for example
- * {@code mmdc -i {in} -o {out}}), {@code image-format} ({@code svg} or {@code png}, default svg) and
+ * {@code mmdc -i {in} -o {out}}; double quotes keep a word with spaces together), {@code image-format} ({@code svg} or {@code png}, default svg) and
  * {@code image-width} (pixels the page shows the diagram at, default 1200).
  * Confluence Cloud cannot draw Mermaid itself, so without an image command the page shows the source.
  *
@@ -142,6 +142,39 @@ public final class ConfluencePublisher implements TopologyPublisher {
                 || n.endsWith("_KEY") || n.contains("API_KEY") || n.contains("CREDENTIAL");
     }
 
+    /**
+     * Splits a command line into words at spaces. Double quotes keep spaces inside a word, so a path
+     * such as {@code "C:\\Program Files\\nodejs\\npx.cmd"} stays one word. No shell is involved.
+     */
+    static List<String> words(String command) {
+        List<String> out = new ArrayList<>();
+        StringBuilder w = new StringBuilder();
+        boolean quoted = false;
+        boolean any = false;
+        for (char c : command.trim().toCharArray()) {
+            if (c == '"') {
+                quoted = !quoted;
+                any = true;
+            } else if (Character.isWhitespace(c) && !quoted) {
+                if (any) {
+                    out.add(w.toString());
+                    w.setLength(0);
+                    any = false;
+                }
+            } else {
+                w.append(c);
+                any = true;
+            }
+        }
+        if (quoted) {
+            throw new IllegalArgumentException("image-command has an unclosed quote: " + command);
+        }
+        if (any) {
+            out.add(w.toString());
+        }
+        return out;
+    }
+
     /** Runs the image command on a temporary copy of the text and returns the image it wrote. */
     static byte[] renderImage(String command, String text, String imageFormat) throws IOException, InterruptedException {
         Path dir = Files.createTempDirectory("castle-confluence");
@@ -150,7 +183,7 @@ public final class ConfluencePublisher implements TopologyPublisher {
             Path out = dir.resolve("topology." + imageFormat);
             Files.writeString(in, text == null ? "" : text);
             List<String> argv = new ArrayList<>();
-            for (String part : command.trim().split("\\s+")) {
+            for (String part : words(command)) {
                 argv.add(part.replace("{in}", in.toString()).replace("{out}", out.toString()));
             }
             ProcessBuilder pb = new ProcessBuilder(argv).redirectErrorStream(true).redirectOutput(dir.resolve("log.txt").toFile());
