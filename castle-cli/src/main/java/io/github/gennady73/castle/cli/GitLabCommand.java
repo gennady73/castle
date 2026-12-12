@@ -212,6 +212,9 @@ final class GitLabCommand implements Runnable {
             var lines = new io.github.gennady73.castle.forge.gitlab.GitLabRecertify(connection.api())
                     .run(reviews, java.time.Instant.now(), dryRun);
             PrintWriter w = spec.commandLine().getOut();
+            if (lines.isEmpty()) {
+                w.println("no grants found in " + gitops + ": nothing to recertify (are these the folders with the KafkaUser resources?)");
+            }
             lines.forEach(w::println);
             w.flush();
             return CastleCli.EXIT_PASS;
