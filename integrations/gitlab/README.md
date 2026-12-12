@@ -48,7 +48,8 @@ the API and decides with its own rules.
    `CASTLE_PLATFORM_CATALOG` are the paths in that project. If you override a Castle job's
    `needs`, keep `castle-platform` in it. Without `CASTLE_PLATFORM_PROJECT`, Castle reads
    `CASTLE_PROFILE` and `CASTLE_CATALOG` from the merge request's branch and its report warns
-   that the merge request can change its own rules.
+   that the merge request can change its own rules. See [Securing the rules](../../docs/securing-the-rules.md)
+   for the emergency fallback and the remaining risks.
 4. **Set the variables** `CASTLE_MODEL` and `CASTLE_JAR_URL` or `CASTLE_IMAGE`.
 5. **Create a project access token** with the `api` scope and the Developer role (the sweep
    retries jobs). Store it as a **masked** CI/CD variable named `CASTLE_GITLAB_TOKEN`. Do not

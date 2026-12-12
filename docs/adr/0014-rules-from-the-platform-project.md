@@ -40,3 +40,5 @@ protected pipeline configuration.
   request's branch; an organization ruleset that requires the workflow can close that, as GitLab setup
   step 2 does for GitLab.
 - A Castle job whose `needs` is overridden must keep `castle-platform` in it.
+- The risks that remain, and what to do about each, are in
+  [Securing the rules](../securing-the-rules.md).
