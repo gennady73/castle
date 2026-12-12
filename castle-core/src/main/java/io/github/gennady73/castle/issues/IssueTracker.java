@@ -27,8 +27,19 @@ public interface IssueTracker {
     /** Every issue with this label, open and closed. */
     List<Issue> issues(String label) throws Exception;
 
-    /** @return the new issue's {@link Issue#ref()} */
+    /**
+     * @return the new issue's {@link Issue#ref()}, or the ref of an open issue with the same marker that
+     *     a run created moments ago (see {@link #existed})
+     */
     String create(String title, String markdown, List<String> labels) throws Exception;
+
+    /**
+     * Whether {@link #create} returned an issue that already existed, because the tracker's search had
+     * not caught up with a run moments ago. Trackers whose search is immediate never do that.
+     */
+    default boolean existed(String ref) {
+        return false;
+    }
 
     void updateDescription(Issue issue, String markdown) throws Exception;
 
