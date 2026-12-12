@@ -162,7 +162,9 @@ final class TopologyCommand implements Callable<Integer> {
             try {
                 TopologyPublisher.Result r = publisher.publish(
                         new TopologyPublisher.Publication(s, t.format(), text, heading, topology), t.settings());
-                w.println(t.to() + ": " + r.message());
+                String where = r.location() != null && (r.message() == null || !r.message().contains(r.location()))
+                        ? " (" + r.location() + ")" : "";
+                w.println(t.to() + ": " + r.message() + where);
             } catch (Exception ex) {
                 // One failing target must not hide the others; the job still fails at the end.
                 e.println("castle: " + t.to() + " failed: " + ex.getMessage());

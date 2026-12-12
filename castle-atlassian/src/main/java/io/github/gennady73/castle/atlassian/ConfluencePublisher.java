@@ -124,6 +124,23 @@ public final class ConfluencePublisher implements TopologyPublisher {
         return HexFormat.of().formatHex(d.digest());
     }
 
+    /**
+     * Removes secrets from the image command's environment. The command is often a tool fetched at
+     * run time (such as {@code npx @mermaid-js/mermaid-cli}), so it must not see Castle's or the CI's
+     * credentials: every {@code CASTLE_*} variable, the usual CI tokens, and any variable whose name
+     * says it holds a token, secret, password or key.
+     */
+    static void scrub(Map<String, String> environment) {
+        environment.keySet().removeIf(ConfluencePublisher::secretName);
+    }
+
+    static boolean secretName(String name) {
+        String n = name.toUpperCase(java.util.Locale.ROOT);
+        return n.startsWith("CASTLE_") || n.startsWith("CI_JOB_") || n.startsWith("ATLASSIAN_")
+                || n.contains("TOKEN") || n.contains("SECRET") || n.contains("PASSWORD") || n.contains("PASSWD")
+                || n.endsWith("_KEY") || n.contains("API_KEY") || n.contains("CREDENTIAL");
+    }
+
     /** Runs the image command on a temporary copy of the text and returns the image it wrote. */
     static byte[] renderImage(String command, String text, String imageFormat) throws IOException, InterruptedException {
         Path dir = Files.createTempDirectory("castle-confluence");
@@ -135,8 +152,9 @@ public final class ConfluencePublisher implements TopologyPublisher {
             for (String part : command.trim().split("\\s+")) {
                 argv.add(part.replace("{in}", in.toString()).replace("{out}", out.toString()));
             }
-            Process proc = new ProcessBuilder(argv).redirectErrorStream(true).redirectOutput(dir.resolve("log.txt").toFile())
-                    .start();
+            ProcessBuilder pb = new ProcessBuilder(argv).redirectErrorStream(true).redirectOutput(dir.resolve("log.txt").toFile());
+            scrub(pb.environment());
+            Process proc = pb.start();
             if (!proc.waitFor(180, TimeUnit.SECONDS)) {
                 proc.destroyForcibly();
                 throw new IOException("image-command did not finish in 180 seconds: " + command);

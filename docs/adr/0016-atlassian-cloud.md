@@ -18,6 +18,9 @@ add something without becoming a second place where decisions are made.
    consumers (principal and group), and the diagram source.
    - Confluence Cloud does not draw Mermaid, so the page shows an attached image made by an
      `image-command` (such as `mmdc -i {in} -o {out}`) and falls back to the source when none is set.
+     The command runs without Castle's or the CI's secrets in its environment (`CASTLE_*`,
+     `CI_JOB_*` and any variable named like a token, secret, password or key), because it is often
+     a tool fetched at run time.
    - A hash of the body and image is kept in the page property `castle-topology-hash`; an unchanged
      view writes nothing and adds no page version.
    - Profile: `{ to: confluence, scope: catalog, format: mermaid, space: KAAS, page: "Kafka topology",
