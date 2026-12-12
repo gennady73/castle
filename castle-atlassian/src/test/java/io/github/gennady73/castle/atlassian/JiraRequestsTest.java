@@ -129,9 +129,11 @@ class JiraRequestsTest {
         assertEquals("Done", status);
 
         // An old pipeline rerun must not reopen it.
+        String doneComment = Adf.toText(comments.get(0).path("body"));
         line = r.sync("KAAS-5", JiraRequests.Stage.IN_PROGRESS, "kaas/orders!7", "Check **FAIL**.");
-        assertTrue(line.endsWith("left in Done (not moving back to In Progress)"), line);
+        assertEquals("KAAS-5 (in-progress): left in Done (not moving back to In Progress; comment unchanged)", line);
         assertEquals("Done", status);
+        assertEquals(doneComment, Adf.toText(comments.get(0).path("body")), "the comment still says merged");
     }
 
     @Test

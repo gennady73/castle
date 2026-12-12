@@ -87,6 +87,14 @@ public final class JiraRequests {
     public String sync(String key, Stage stage, String mrRef, String markdown) throws Exception {
         List<String> said = new ArrayList<>();
         JiraApi.Issue issue = api.get(key);
+        String target = statuses.get(stage);
+        Stage current = stageOf(issue.status());
+        if (!issue.status().equalsIgnoreCase(target) && current != null && current.ordinal() > stage.ordinal()
+                && stage != Stage.REJECTED) {
+            // An older pipeline than what the ticket already shows: change nothing, not even the comment.
+            return key + " (" + stage.id() + "): left in " + issue.status() + " (not moving back to " + target
+                    + "; comment unchanged)";
+        }
 
         String marker = "castle-request mr=" + mrRef;
         JsonNode body = Adf.fromMarkdown("<!-- " + marker + " -->\n" + markdown, false);
@@ -100,12 +108,8 @@ public final class JiraRequests {
             said.add("comment updated");
         }
 
-        String target = statuses.get(stage);
-        Stage current = stageOf(issue.status());
         if (issue.status().equalsIgnoreCase(target)) {
             said.add("already " + issue.status());
-        } else if (current != null && current.ordinal() > stage.ordinal() && stage != Stage.REJECTED) {
-            said.add("left in " + issue.status() + " (not moving back to " + target + ")");
         } else {
             Optional<JiraApi.Transition> t = api.transitions(key).stream()
                     .filter(x -> x.to().equalsIgnoreCase(target)).findFirst();
