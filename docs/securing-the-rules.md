@@ -19,9 +19,15 @@ so every report carries a warning saying so.
 
 **Mitigation**
 
-- Treat it as a break-glass switch, not a setting. Clear `CASTLE_PLATFORM_PROJECT` only for the
-  service project that is blocked, write down why and for how long, and set it back when the
-  platform project is reachable again.
+- Once the platform project exists, set `CASTLE_PLATFORM_REQUIRED: "true"` in the protected
+  pipeline configuration (on GitHub, `platform-required: "true"` in the required workflow).
+  `castle-check` then fails when `CASTLE_PLATFORM_PROJECT` is empty, so the fallback can't be
+  turned on by accident or by a merge request.
+- Treat the fallback as a break-glass switch, not a setting. To use it, clear
+  `CASTLE_PLATFORM_PROJECT` and set `CASTLE_PLATFORM_EMERGENCY` to the reason, for example an
+  incident number (on GitHub, `platform-emergency`). Do it only for the service project that is
+  blocked, and set both back when the platform project is reachable again. Every report made
+  meanwhile is marked **Emergency** and quotes the reason.
 - While it is cleared, ask for a platform team approval on every merge request that touches
   `platform/` in the service project, for example with CODEOWNERS.
 - After the emergency, review the merged changes against the platform rules. Each verdict's

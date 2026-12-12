@@ -24,6 +24,16 @@ inputs:
   platform-token:
     description: Token that can read platform-repository (the default token reads only this repository).
     default: ${{ github.token }}
+  platform-required:
+    description: >-
+      "true" fails the check when platform-repository is empty, unless platform-emergency is set
+      (ADR 0014). Set it in the required workflow once the platform repository exists.
+    default: "false"
+  platform-emergency:
+    description: >-
+      The reason the platform repository is bypassed, when it can't be reached. The check then runs
+      on the pull request's own rules and says why, so the change can be reviewed afterwards.
+    default: ""
   jar-url:
     description: Where to download castle.jar. Leave empty when castle.jar is already at jar-path.
     default: ""
@@ -81,6 +91,8 @@ runs:
       env:
         PLATFORM: ${{ inputs.platform-repository }}
         PLATFORM_REF: ${{ inputs.platform-ref }}
+        REQUIRED: ${{ inputs.platform-required }}
+        EMERGENCY: ${{ inputs.platform-emergency }}
         PROFILE: ${{ inputs.profile }}
         CATALOG: ${{ inputs.catalog }}
       run: |
@@ -88,6 +100,13 @@ runs:
           echo "profile=.castle-platform/$PROFILE" >> "$GITHUB_OUTPUT"
           echo "catalog=.castle-platform/$CATALOG" >> "$GITHUB_OUTPUT"
           echo "Castle rules from $PLATFORM@$PLATFORM_REF ($(git -C .castle-platform rev-parse HEAD))"
+        elif [ "$REQUIRED" = "true" ] && [ -z "$EMERGENCY" ]; then
+          echo "::error::platform-required is true but platform-repository is empty, so the pull request would be checked against rules it can change. Set platform-repository, or platform-emergency with the reason when it is unavailable (ADR 0014)."
+          exit 1
+        elif [ -n "$EMERGENCY" ]; then
+          echo "profile=$PROFILE" >> "$GITHUB_OUTPUT"
+          echo "catalog=$CATALOG" >> "$GITHUB_OUTPUT"
+          echo "::warning::Emergency: the platform repository is bypassed ($EMERGENCY). Castle reads the profile and catalog from the pull request's own checkout; review this change against the platform rules afterwards."
         else
           echo "profile=$PROFILE" >> "$GITHUB_OUTPUT"
           echo "catalog=$CATALOG" >> "$GITHUB_OUTPUT"

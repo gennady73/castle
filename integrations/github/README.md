@@ -34,7 +34,10 @@ Keep the rules out of the pull request's reach (ADR 0014): put `profile.yaml` an
 `catalog.json` in a repository that pull request authors can't push to and set
 `platform-repository` (with `platform-ref`, and `platform-token` when that repository is
 private). `profile` and `catalog` are then paths in that repository. Without it, the action reads
-them from the pull request's checkout and warns that the pull request can change its own rules.
+them from the pull request's checkout and warns that the pull request can change its own rules. Once the
+platform repository is in place, set `platform-required: "true"` so that case fails instead;
+`platform-emergency` (the reason) is the declared exception for when it is unavailable. See
+[Securing the rules](../../docs/securing-the-rules.md).
 
 Then, in the branch protection rule or ruleset for the default branch, require the status
 check **castle**.
