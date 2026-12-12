@@ -93,6 +93,9 @@ final class GitLabCommand implements Runnable {
                 description = "Post or update the approvals note on the merge request. Default: on.")
         boolean note;
 
+        @Option(names = "--out", description = "Also write the approval result as JSON here (for 'castle jira request').")
+        Path out;
+
         @Spec
         CommandSpec spec;
 
@@ -103,6 +106,9 @@ final class GitLabCommand implements Runnable {
             GitLabGate gate = new GitLabGate(connection.api());
             ApprovalResult result = gate.evaluate(iid, v, Inputs.catalog(catalog));
             String report = ApprovalsMarkdown.render(result, WAITING_HINT);
+            if (out != null) {
+                java.nio.file.Files.writeString(out, Inputs.JSON.writeValueAsString(result));
+            }
             if (note) {
                 gate.upsertNote(iid, "approvals", report);
             }

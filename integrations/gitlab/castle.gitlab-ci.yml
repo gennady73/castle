@@ -232,7 +232,44 @@ castle-approvals:
   # Fails while approvals are missing, so "Pipelines must succeed" blocks the merge.
   # castle-sweep retries it once the approvals are enough.
   script:
-    - castle gitlab gate --verdict castle/verdict.json --catalog "$CASTLE_CATALOG"
+    - mkdir -p castle
+    - rc=0; castle gitlab gate --verdict castle/verdict.json --catalog "$CASTLE_CATALOG"
+        --out castle/approvals-result.json > castle/approvals.md || rc=$?
+    - cat castle/approvals.md
+    - exit $rc
+  artifacts:
+    when: always
+    paths: [castle/approvals-result.json, castle/approvals.md]
+    expire_in: 30 days
+
+# The developer's Jira request mirrors the merge request (ADR 0016): with CASTLE_JIRA_REQUESTS=true,
+# every CASTLE_JIRA_PROJECT issue whose key is in the MR title or branch gets one Castle comment
+# and moves to In Progress (check failing) or In Review (waiting for or having approvals); after
+# the merge it moves to Done. Status names come from the profile's jira.statuses. Needs
+# CASTLE_JIRA_URL, CASTLE_JIRA_USER and a masked CASTLE_JIRA_TOKEN. Jira problems never fail the
+# pipeline.
+castle-jira-request:
+  extends: .castle
+  stage: test
+  needs: [{job: castle-check, artifacts: true}, {job: castle-approvals, artifacts: true, optional: true}]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL && $CASTLE_JIRA_REQUESTS == "true" && $CASTLE_JIRA_PROJECT
+      when: always
+  script:
+    - |
+      if [ -s castle/approvals-result.json ]; then
+        castle jira request --approvals-result castle/approvals-result.json --report castle/approvals.md --profile "$CASTLE_PROFILE"
+      else
+        castle jira request --verdict castle/verdict.json --report castle/report.md --profile "$CASTLE_PROFILE"
+      fi
+
+castle-jira-done:
+  extends: .castle
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CASTLE_JIRA_REQUESTS == "true" && $CASTLE_JIRA_PROJECT
+  script:
+    - castle jira request --stage done --profile "$CASTLE_PROFILE"
 
 castle-sweep:
   extends: .castle
