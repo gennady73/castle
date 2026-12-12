@@ -17,6 +17,13 @@ variables:
   # Empty means CASTLE_PROFILE and CASTLE_CATALOG are read from the merge request's own branch,
   # which that merge request can change; the check report then says so.
   CASTLE_PLATFORM_PROJECT: ""
+  # Set CASTLE_PLATFORM_REQUIRED to "true" in the protected pipeline configuration once the
+  # platform project exists: castle-check then fails without it. In an emergency, when the platform
+  # project can't be reached, set CASTLE_PLATFORM_EMERGENCY to the reason and clear
+  # CASTLE_PLATFORM_PROJECT; the check then runs on the merge request's rules and its report says
+  # why, so the change can be reviewed against the platform rules afterwards.
+  CASTLE_PLATFORM_REQUIRED: "false"
+  CASTLE_PLATFORM_EMERGENCY: ""
   CASTLE_PLATFORM_REF: main                # a branch or tag of the platform project
   CASTLE_PLATFORM_PROFILE: profile.yaml    # path in the platform project
   CASTLE_PLATFORM_CATALOG: catalog.json    # path in the platform project
@@ -99,6 +106,15 @@ castle-check:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL
   script:
     - mkdir -p castle
+    # Without a platform project the merge request could set its own rules. Refuse that when the
+    # platform project is required, unless an emergency is declared (ADR 0014).
+    - |
+      if [ -z "$CASTLE_PLATFORM_PROJECT" ] && [ "$CASTLE_PLATFORM_REQUIRED" = "true" ] && [ -z "$CASTLE_PLATFORM_EMERGENCY" ]; then
+        printf '### Castle check: FAIL\n\nThis project requires the rules from a platform project, but `CASTLE_PLATFORM_PROJECT` is empty, so the merge request would be checked against rules it can change. Set `CASTLE_PLATFORM_PROJECT`, or, if the platform project is unavailable, declare an emergency with `CASTLE_PLATFORM_EMERGENCY` (see Securing the rules).\n' > castle/report.md
+        cat castle/report.md
+        castle gitlab note --file castle/report.md --name check || true
+        exit 1
+      fi
     # 0 PASS and 3 NEEDS_APPROVAL pass this job; the gate job decides on approvals.
     - rc=0; castle check "$CASTLE_MODEL" --profile "$CASTLE_PROFILE" --catalog "$CASTLE_CATALOG"
         --out castle/verdict.json --format markdown > castle/report.md 2> castle/error.txt || rc=$?
@@ -112,7 +128,9 @@ castle-check:
           printf '\n```\n\nJob log: %s\n' "$CI_JOB_URL"; } > castle/report.md
       fi
     - |
-      if [ -z "$CASTLE_PLATFORM_PROJECT" ]; then
+      if [ -z "$CASTLE_PLATFORM_PROJECT" ] && [ -n "$CASTLE_PLATFORM_EMERGENCY" ]; then
+        printf '\n> **Emergency:** the platform project is bypassed (%s). The profile and catalog were read from this merge request'"'"'s own branch, so it can change the rules it is checked against. Review this change against the platform rules once the platform project is back.\n' "$CASTLE_PLATFORM_EMERGENCY" >> castle/report.md
+      elif [ -z "$CASTLE_PLATFORM_PROJECT" ]; then
         printf '\n> **Warning:** the profile and catalog were read from this merge request'"'"'s own branch, so it can change the rules it is checked against. Set `CASTLE_PLATFORM_PROJECT` (ADR 0014).\n' >> castle/report.md
       elif [ -s .castle-platform/source ]; then
         # Show approvers where the rules came from, so a changed project or ref is visible.

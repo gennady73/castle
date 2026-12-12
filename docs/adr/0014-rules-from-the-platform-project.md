@@ -1,6 +1,6 @@
 # 0014. The check reads its rules from the platform project, not the merge request
 
-Status: Proposed, 2026-12-11.
+Status: Accepted, 2026-12-12 (proposed 2026-12-11).
 
 ## Context
 
@@ -27,7 +27,13 @@ protected pipeline configuration.
 3. **Every verdict records `profileHash` next to `catalogHash`,** and the check report shows both,
    so reviewers can see which rules a verdict was made under.
 4. **Without a platform project, Castle still runs but warns** on the merge request that it can
-   change its own rules.
+   change its own rules. This keeps adoption simple and serves as the emergency fallback.
+5. **Once the platform project exists, it is required.** With `CASTLE_PLATFORM_REQUIRED` (GitHub:
+   `platform-required`) set in the protected pipeline configuration, the check fails without it.
+   The only exception is a declared emergency: `CASTLE_PLATFORM_EMERGENCY` (GitHub:
+   `platform-emergency`) holds the reason, and every report made under it says so. The switch is a
+   CI variable, not a ladder level, because without the platform project the level would come
+   from the merge request's own profile, which it can lower.
 
 ## Consequences
 
