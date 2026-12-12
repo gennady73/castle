@@ -108,6 +108,12 @@ To keep these issues, and the drift and unused reports below, in Jira instead, s
 `CASTLE_JIRA_TOKEN` (an Atlassian API token). Grants become action items to tick, and moving the
 issue to Done is the evidence. See [ADR 0016](../../docs/adr/0016-atlassian-cloud.md).
 
+With `CASTLE_JIRA_REQUESTS=true` and the same Jira variables, a developer's Jira request follows
+its merge request: put the issue key (such as `KAAS-12`) in the MR title or branch name.
+`castle-jira-request` keeps one Castle comment on the issue with the check or approvals report and
+moves it to In Progress or In Review; `castle-jira-done` moves it to Done after the merge. Map the
+stages to your own status names under `jira.statuses` in the profile.
+
 ## Drift and unused topics
 
 Two scheduled scans read the cluster through the Kafka Admin API and change nothing on it. Turn

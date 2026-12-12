@@ -42,14 +42,23 @@ add something without becoming a second place where decisions are made.
    - Secrets only from the environment: `CASTLE_JIRA_USER` and `CASTLE_JIRA_TOKEN` (the same
      Atlassian token as Confluence may be used); `CASTLE_JIRA_URL` and `CASTLE_JIRA_PROJECT` name
      the site and project.
-4. **A developer's Jira request mirrors its merge request** (next step). The request is a Jira
+4. **A developer's Jira request mirrors its merge request.** The request is a Jira
    issue whose key appears in the merge request title or branch. Castle comments on it with the
    check result and missing approvals and moves it through the workflow, but the merge request
    still decides. Castle maps its stages (requested, in progress, awaiting approval, done,
    rejected) to the site's own status names in the profile, defaulting to Jira's defaults (To Do,
    In Progress, In Review, Done; rejected is Done plus the label `castle-rejected`). It moves an
    issue only through a transition the workflow offers and only comments when there is none; a
-   Jira problem never fails the pipeline.
+   Jira problem never fails the pipeline. `castle jira request` does this; in the GitLab template
+   `castle-jira-request` runs after the check and the gate on every merge request pipeline, and
+   `castle-jira-done` after the merge on the default branch, which finds the keys in the merge
+   commit's message. An issue never moves back (a rerun of an old pipeline does not reopen it).
+   Closing a merge request without merging starts no pipeline, so `--stage rejected` is run by hand
+   or by a later sweep.
+   ```yaml
+   jira:
+     statuses: { requested: To Do, in-progress: In Progress, awaiting-approval: In Review, done: Done, rejected: Done }
+   ```
 5. Both use the Cloud REST APIs over basic auth with an API token, through the JDK HTTP client,
    with no Atlassian SDK.
 
