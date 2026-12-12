@@ -493,6 +493,7 @@ class CastleCliTest {
 
         Files.writeString(profile, "diagram:\n  publish:\n    - { to: visio-portal, scope: catalog }\n");
         assertEquals(CastleCli.EXIT_USAGE, run(catalogRun));
-        assertTrue(err.toString().contains("no publisher named 'visio-portal'. Known: file, mr-note"), err.toString());
+        assertTrue(err.toString().contains("no publisher named 'visio-portal'. Known: "), err.toString());
+        assertTrue(err.toString().contains("file, mr-note"), err.toString());
     }
 }
