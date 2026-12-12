@@ -184,6 +184,15 @@ class ConfluencePublisherTest {
     }
 
     @Test
+    void theImageCommandDoesNotSeeSecrets() {
+        Map<String, String> env = new java.util.HashMap<>(Map.of("PATH", "/bin", "HOME", "/h", "CASTLE_CONFLUENCE_TOKEN", "x",
+                "CASTLE_GITLAB_TOKEN", "x", "CI_JOB_TOKEN", "x", "GITHUB_TOKEN", "x", "NPM_CONFIG_REGISTRY", "r",
+                "AWS_SECRET_ACCESS_KEY", "x", "DB_PASSWORD", "x"));
+        ConfluencePublisher.scrub(env);
+        assertEquals(Map.of("PATH", "/bin", "HOME", "/h", "NPM_CONFIG_REGISTRY", "r"), env);
+    }
+
+    @Test
     void explainsWhatIsMissing() {
         ConfluencePublisher p = new ConfluencePublisher();
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
