@@ -22,13 +22,14 @@ import java.util.function.Function;
  * default the publication's title), {@code parent} (a parent page id), {@code url} (the site, else
  * {@code CASTLE_CONFLUENCE_URL}), {@code image-command} (a command that turns the rendered text
  * into an image, with {@code {in}} and {@code {out}} for the two files, for example
- * {@code mmdc -i {in} -o {out}}) and {@code image-format} ({@code svg} or {@code png}, default svg).
+ * {@code mmdc -i {in} -o {out}}), {@code image-format} ({@code svg} or {@code png}, default svg) and
+ * {@code image-width} (pixels the page shows the diagram at, default 1200).
  * Confluence Cloud cannot draw Mermaid itself, so without an image command the page shows the source.
  *
  * <p>Secrets come from the environment only: {@code CASTLE_CONFLUENCE_USER} (the Atlassian
  * account email) and {@code CASTLE_CONFLUENCE_TOKEN} (its API token).
  *
- * <p>A hash of the body and image is kept in the page's {@code castle-topology-hash} property, so
+ * <p>A hash of the body (which holds the diagram source) and the image command is kept in the page's {@code castle-topology-hash} property, so
  * an unchanged view writes nothing and adds no page version.
  */
 public final class ConfluencePublisher implements TopologyPublisher {
@@ -60,15 +61,14 @@ public final class ConfluencePublisher implements TopologyPublisher {
         if (!imageFormat.equals("svg") && !imageFormat.equals("png")) {
             throw new IllegalArgumentException("confluence image-format must be svg or png");
         }
-        byte[] image = null;
-        String imageFile = null;
         String command = settings.get("image-command");
-        if (command != null && !command.isBlank()) {
-            image = renderImage(command, p.text(), imageFormat);
-            imageFile = "castle-topology." + imageFormat;
-        }
-        String body = ConfluencePage.storage(title, p.format(), p.text(), imageFile, p.topology());
-        String hash = hash(body, image);
+        boolean withImage = command != null && !command.isBlank();
+        String imageFile = withImage ? "castle-topology." + imageFormat : null;
+        int width = Integer.parseInt(settings.getOrDefault("image-width", String.valueOf(ConfluencePage.DEFAULT_IMAGE_WIDTH)));
+        String body = ConfluencePage.storage(title, p.format(), p.text(), imageFile, width, p.topology());
+        // The body holds the diagram source, so it decides whether anything changed. The image is
+        // left out on purpose: renderers may not write the same bytes twice for the same source.
+        String hash = hash(body + "\n" + (withImage ? command : ""), null);
 
         String spaceId = api.spaceId(space);
         Optional<ConfluenceApi.Page> existing = api.findPage(spaceId, title);
@@ -82,13 +82,14 @@ public final class ConfluencePublisher implements TopologyPublisher {
             }
         } else {
             // Create first with a placeholder so the image can be attached before the body refers to it.
-            page = api.createPage(spaceId, settings.get("parent"), title, image == null ? body : "<p>Castle is writing this page.</p>");
-            if (image == null) {
+            page = api.createPage(spaceId, settings.get("parent"), title, !withImage ? body : "<p>Castle is writing this page.</p>");
+            if (!withImage) {
                 api.putProperty(page.id(), HASH_KEY, hash, Optional.empty());
                 return new Result(link(url, page), true, "created Confluence page \"" + title + "\" in " + space);
             }
         }
-        if (image != null) {
+        if (withImage) {
+            byte[] image = renderImage(command, p.text(), imageFormat);
             api.putAttachment(page.id(), imageFile, imageFormat.equals("svg") ? "image/svg+xml" : "image/png", image);
         }
         page = api.updatePage(page, body, "Updated by Castle");
