@@ -121,6 +121,29 @@ Describe on topics and groups, DescribeConfigs, and Describe on the cluster to l
 Each keeps one issue up to date (labels `castle-no-drift`, `castle-unused`), and opens none while
 there is nothing to report.
 
+## Topology views
+
+`castle-topology` publishes the change in context: the services and topics it touches grouped by
+owning team, with principals, groups and rates, and what the merge request adds or removes
+(ADR 0015). It reads the model before the change from the merge request's base commit with
+`CASTLE_GITLAB_TOKEN`. Where it goes is set in the profile, under `diagram.publish`:
+
+```yaml
+diagram:
+  publish:
+    - { to: mr-note, scope: change, view: decisions }          # the "topology" note on the MR
+    - { to: file, scope: catalog, format: json, path: public/topology.json }
+```
+
+Without entries for scope `change` the job publishes nothing. `CASTLE_TOPOLOGY: "false"` skips it.
+
+`castle-topology-catalog` runs after a merge to the default branch when `CASTLE_TOPOLOGY_MODELS`
+names a directory of models, and publishes the whole catalog to the `catalog` targets. Publishers
+are plug-ins found on the class path, so a target such as a Confluence page comes from a
+publisher jar next to `castle.jar`; `castle topology --publish` lists the known ones when an
+entry names an unknown publisher. Secrets for a publisher come from CI/CD variables, never from
+the profile.
+
 ## What approvers see
 
 - Castle updates two notes on the merge request: the check report and the approvals state.

@@ -37,6 +37,9 @@ castle topology services/ --base base-services/ --catalog catalog.json \
 
 # Optional: the whole catalog as JSON, for other tools to draw (--format mermaid for a picture)
 castle topology services/ --catalog catalog.json --catalog-topics --format json --out topology.json
+
+# Or publish to the targets the profile names under diagram.publish (MR note, file, plug-ins)
+castle topology model.asyncapi.yaml --base base/ --catalog catalog.json --profile profile.yaml --publish --scope change
 ```
 
 Fetch the profile and catalog from a project the merge request can't change, not from its own

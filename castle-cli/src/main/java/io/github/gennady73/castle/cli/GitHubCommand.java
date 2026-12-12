@@ -61,13 +61,7 @@ final class GitHubCommand implements Runnable {
             if (pr != null) {
                 return pr;
             }
-            String path = required("GITHUB_EVENT_PATH", "--pr");
-            JsonNode event = Inputs.JSON.readTree(Inputs.read(Path.of(path)));
-            JsonNode n = event.path("pull_request").path("number");
-            if (!n.canConvertToLong()) {
-                throw new IllegalArgumentException("The event in $GITHUB_EVENT_PATH is not about a pull request; pass --pr");
-            }
-            return n.asLong();
+            return Long.parseLong(prFromEvent(required("GITHUB_EVENT_PATH", "--pr")));
         }
 
         private static String orElse(String v, String fallback) {
@@ -143,5 +137,15 @@ final class GitHubCommand implements Runnable {
             new GitHubGate(connection.api()).upsertComment(connection.pr(), name, Inputs.read(file));
             return CastleCli.EXIT_PASS;
         }
+    }
+
+    /** The pull request number from the Actions event file. */
+    static String prFromEvent(String path) throws java.io.IOException {
+        JsonNode event = Inputs.JSON.readTree(Inputs.read(Path.of(path)));
+        JsonNode n = event.path("pull_request").path("number");
+        if (!n.canConvertToLong()) {
+            throw new IllegalArgumentException("The event in $GITHUB_EVENT_PATH is not about a pull request; pass --pr");
+        }
+        return String.valueOf(n.asLong());
     }
 }

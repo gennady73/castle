@@ -96,18 +96,20 @@ public final class GitLabGate {
         return new ApprovalResult(result.outcome(), result.modelHash(), result.items(), messages);
     }
 
-    /** Adds Castle's note, or replaces the one it posted before. */
-    public void upsertNote(long iid, String name, String body) throws IOException, InterruptedException {
+    /** Adds Castle's note, or replaces the one it posted before. Returns false when it was already up to date. */
+    public boolean upsertNote(long iid, String name, String body) throws IOException, InterruptedException {
         String marked = marker(name) + "\n" + body;
         for (GitLabApi.Note n : api.notes(iid)) {
             if (n.body().startsWith(marker(name))) {
                 if (!n.body().equals(marked)) {
                     api.updateNote(iid, n.id(), marked);
+                    return true;
                 }
-                return;
+                return false;
             }
         }
         api.createNote(iid, marked);
+        return true;
     }
 
     /**

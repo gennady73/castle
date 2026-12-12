@@ -44,6 +44,14 @@ variables:
   # after every merge to the default branch. Empty means no trigger.
   CASTLE_CATALOG_PROJECT: ""
   CASTLE_ASYNCAPI_VALIDATE: "true"
+  # castle-topology: publishes the change's topology to the targets in the profile's
+  # diagram.publish with scope change, such as the MR note (ADR 0015). Without such entries it
+  # publishes nothing. "false" skips the job.
+  CASTLE_TOPOLOGY: "true"
+  # castle-topology-catalog: after a merge to the default branch, publishes the topology of every
+  # model under this directory to the scope catalog targets, such as a Confluence page. Empty
+  # means skip.
+  CASTLE_TOPOLOGY_MODELS: ""
   CASTLE_ASYNCAPI_IMAGE: node:22
   CASTLE_ASYNCAPI: npx --yes @asyncapi/cli@6.3.1
 
@@ -79,6 +87,7 @@ castle-platform:
     entrypoint: [""]
   rules:
     - if: $CASTLE_PLATFORM_PROJECT && ($CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "schedule")
+    - if: $CASTLE_PLATFORM_PROJECT && $CASTLE_TOPOLOGY_MODELS && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   variables:
     GIT_STRATEGY: none                     # nothing from the merge request is needed here
   script:
@@ -185,6 +194,34 @@ castle-generated:
           --target "$t" --out "$CASTLE_GENERATED_DIR/$t" --check || rc=1
       done
       exit $rc
+
+castle-topology:
+  extends: .castle
+  stage: test
+  needs: [{job: castle-platform, optional: true}]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL && $CASTLE_TOPOLOGY == "true"
+  script:
+    # The model before the change, from the merge request's base commit. A new model has none,
+    # so everything in it shows as added.
+    - mkdir -p castle/topology-base
+    - |
+      path=$(printf '%s' "$CASTLE_MODEL" | sed 's|/|%2F|g')
+      curl -fsS -H "PRIVATE-TOKEN: $CASTLE_GITLAB_TOKEN" -o castle/topology-base/base.asyncapi.yaml \
+        "$CI_API_V4_URL/projects/$CI_PROJECT_ID/repository/files/$path/raw?ref=$CI_MERGE_REQUEST_DIFF_BASE_SHA" \
+        || { rm -f castle/topology-base/base.asyncapi.yaml; echo "castle: no base model, showing it as new"; }
+    - castle topology "$CASTLE_MODEL" --base castle/topology-base --catalog "$CASTLE_CATALOG"
+        --profile "$CASTLE_PROFILE" --publish --scope change
+
+castle-topology-catalog:
+  extends: .castle
+  stage: test
+  needs: [{job: castle-platform, optional: true}]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push" && $CASTLE_TOPOLOGY_MODELS
+  script:
+    - castle topology "$CASTLE_TOPOLOGY_MODELS" --catalog "$CASTLE_CATALOG" --catalog-topics
+        --profile "$CASTLE_PROFILE" --publish --scope catalog
 
 castle-approvals:
   extends: .castle

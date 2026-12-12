@@ -8,6 +8,7 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -445,5 +446,55 @@ class CastleCliTest {
 
         assertEquals(CastleCli.EXIT_USAGE, run("topology", ex("orders-service.asyncapi.yaml"), "--format", "visio"));
         assertTrue(err.toString().contains("Known: mermaid, json"), err.toString());
+    }
+
+    @Test
+    void topologyPublishesToTheProfileTargetsForTheScope(@TempDir Path tmp) throws IOException {
+        Path out = tmp.resolve("site/topology.md");
+        Path profile = tmp.resolve("profile.yaml");
+        Files.writeString(profile, """
+                diagram:
+                  publish:
+                    - { to: file, scope: catalog, format: json, path: "%s" }
+                    - { to: mr-note, scope: change, view: decisions }
+                """.formatted(out.toString().replace("\\", "/")));
+        String[] catalogRun = {"topology", ex("orders-service.asyncapi.yaml"), ex("warehouse-service.asyncapi.yaml"),
+                "--catalog", ex("catalog.json"), "--profile", profile.toString(), "--publish"};
+        assertEquals(CastleCli.EXIT_PASS, run(catalogRun));
+        assertTrue(Files.readString(out).contains("\"formatVersion\" : 1"));
+        assertTrue(this.out.toString().contains("file: wrote "), this.out.toString());
+        assertEquals(CastleCli.EXIT_PASS, run(catalogRun));
+        assertTrue(this.out.toString().contains("file: unchanged: "), this.out.toString());
+
+        var previousEnv = MergeRequestNotePublisher.env;
+        var previousPoster = MergeRequestNotePublisher.poster;
+        StringBuilder posted = new StringBuilder();
+        try {
+            MergeRequestNotePublisher.env = Map.of("CI_MERGE_REQUEST_IID", "7")::get;
+            MergeRequestNotePublisher.poster = (forge, name, body, settings) -> {
+                posted.append(forge).append('|').append(name).append('|').append(body);
+                return new io.github.gennady73.castle.topology.publish.TopologyPublisher.Result("merge request !7", true, "posted");
+            };
+            assertEquals(CastleCli.EXIT_PASS, run("topology", ex("warehouse-service.asyncapi.yaml"),
+                    "--base", ex("warehouse-service.base.asyncapi.yaml"), "--catalog", ex("catalog.json"),
+                    "--profile", profile.toString(), "--publish"));
+            assertTrue(posted.toString().startsWith("gitlab|topology|#### Topology: warehouse-service\n\n```mermaid\nflowchart LR"),
+                    posted.toString());
+            assertTrue(posted.toString().contains("p=6"), "decisions view from the profile");
+
+            MergeRequestNotePublisher.env = Map.<String, String>of()::get;
+            assertEquals(CastleCli.EXIT_PASS, run("topology", ex("warehouse-service.asyncapi.yaml"),
+                    "--profile", profile.toString(), "--publish", "--scope", "change"));
+            assertTrue(this.out.toString().contains("skipped mr-note: not running for a merge request"), this.out.toString());
+        } finally {
+            MergeRequestNotePublisher.env = previousEnv;
+            MergeRequestNotePublisher.poster = previousPoster;
+        }
+
+        Files.writeString(profile, "diagram:\n  publish:\n    - { to: visio-portal, scope: catalog }\n");
+        assertEquals(CastleCli.EXIT_USAGE, run(catalogRun));
+        // Plug-in publishers on the class path add to the list, so check only for the built-ins.
+        assertTrue(err.toString().contains("no publisher named 'visio-portal'. Known: "), err.toString());
+        assertTrue(err.toString().contains("file") && err.toString().contains("mr-note"), err.toString());
     }
 }
