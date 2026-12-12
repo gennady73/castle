@@ -50,6 +50,7 @@ public record CastleModel(
             String channelId,
             Map<String, Object> rates,
             String principal,
+            String group,
             String pointer) {
 
         public boolean isSend() {

@@ -29,6 +29,14 @@ castle approvals --verdict verdict.json --approvals approvals.json --catalog cat
 
 # Optional: the diagram for the MR comment
 castle diagram model.asyncapi.yaml --base base.asyncapi.yaml --view decisions --markdown
+
+# Optional: the change in context, with the services around it and the approval state (ADR 0015)
+castle approvals --verdict verdict.json --approvals approvals.json --catalog catalog.json --format json > approvals-result.json
+castle topology services/ --base base-services/ --catalog catalog.json \
+  --approvals-result approvals-result.json --view decisions --markdown
+
+# Optional: the whole catalog as JSON, for other tools to draw (--format mermaid for a picture)
+castle topology services/ --catalog catalog.json --catalog-topics --format json --out topology.json
 ```
 
 Fetch the profile and catalog from a project the merge request can't change, not from its own

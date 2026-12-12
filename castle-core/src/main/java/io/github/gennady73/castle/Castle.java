@@ -16,6 +16,10 @@ import io.github.gennady73.castle.policy.CheckSources;
 import io.github.gennady73.castle.policy.PolicyEngine;
 import io.github.gennady73.castle.policy.Profile;
 import io.github.gennady73.castle.policy.Verdict;
+import io.github.gennady73.castle.topology.Topology;
+import io.github.gennady73.castle.topology.TopologyBuilder;
+import io.github.gennady73.castle.topology.TopologyRenderer;
+import io.github.gennady73.castle.topology.TopologyRenderers;
 import java.util.List;
 
 /**
@@ -65,6 +69,30 @@ public final class Castle {
         CastleModel model = AsyncApiReader.read(modelText).model();
         CastleModel base = baseModelText == null ? null : AsyncApiReader.read(baseModelText).model();
         return MermaidRenderer.render(model, base, view, catalog);
+    }
+
+    /**
+     * The topology of several models (ADR 0015): services, topics, owning teams, principals and
+     * groups, with additions and removals marked when base models are given and the approval
+     * state when an approval result is given.
+     *
+     * @param baseModelTexts the models before the change, or null
+     * @param approvals the approval result of the change, or null
+     * @param includeCatalogTopics whether topics only the catalog knows are shown too
+     */
+    public Topology topology(List<String> modelTexts, List<String> baseModelTexts, Catalog catalog,
+            ApprovalResult approvals, boolean includeCatalogTopics) {
+        List<CastleModel> models = modelTexts.stream().map(t -> AsyncApiReader.read(t).model()).toList();
+        List<CastleModel> base = baseModelTexts == null ? null
+                : baseModelTexts.stream().map(t -> AsyncApiReader.read(t).model()).toList();
+        return TopologyBuilder.build(models, base, catalog, approvals, includeCatalogTopics);
+    }
+
+    /** A topology in one format, such as {@code mermaid} or {@code json}, or a plug-in's format. */
+    public String renderTopology(Topology topology, String format, View view) {
+        TopologyRenderer renderer = TopologyRenderers.byFormat(format).orElseThrow(() -> new IllegalArgumentException(
+                "Unknown topology format '" + format + "'. Known: " + String.join(", ", TopologyRenderers.formats())));
+        return renderer.render(topology, new TopologyRenderer.Options(view));
     }
 
     /** The model hash that evidence is tied to. */
