@@ -97,6 +97,9 @@ final class JiraCommand implements Runnable {
             var reviews = RecertifyCommand.reviews(gitops, catalog, profile);
             var lines = new RecertifyRound(connection.issues()).run(reviews, Instant.now(), dryRun);
             PrintWriter w = spec.commandLine().getOut();
+            if (lines.isEmpty()) {
+                w.println("no grants found in " + gitops + ": nothing to recertify (are these the folders with the KafkaUser resources?)");
+            }
             lines.forEach(w::println);
             w.flush();
             return CastleCli.EXIT_PASS;
