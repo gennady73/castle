@@ -60,6 +60,9 @@
               <finalName>castle</finalName>
               <createDependencyReducedPom>false</createDependencyReducedPom>
               <transformers>
+                <!-- Merges META-INF/services from every module, so plug-ins found through
+                     ServiceLoader (topology renderers and publishers, ADR 0015) all survive shading. -->
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
                   <mainClass>io.github.gennady73.castle.cli.CastleCli</mainClass>
                 </transformer>

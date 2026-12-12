@@ -7,6 +7,9 @@ import io.github.gennady73.castle.approval.ApprovalResult;
 import io.github.gennady73.castle.diagram.View;
 import io.github.gennady73.castle.topology.Topology;
 import io.github.gennady73.castle.topology.TopologyRenderers;
+import io.github.gennady73.castle.topology.publish.PublishTarget;
+import io.github.gennady73.castle.topology.publish.TopologyPublisher;
+import io.github.gennady73.castle.topology.publish.TopologyPublishers;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.UncheckedIOException;
@@ -28,7 +31,9 @@ import picocli.CommandLine.Spec;
         description = {
                 "Render who produces and consumes what across several models: services, topics, owning teams,",
                 "principals and groups, what a change adds or removes, and where its approvals stand (ADR 0015).",
-                "Directories are searched for *.asyncapi.yaml and *.asyncapi.yml files."})
+                "Directories are searched for *.asyncapi.yaml and *.asyncapi.yml files.",
+                "With --publish, every diagram.publish entry of the profile for the scope is rendered and",
+                "published instead of printed."})
 final class TopologyCommand implements Callable<Integer> {
 
     @Parameters(arity = "1..*", description = "Models, or directories that hold them.")
@@ -62,6 +67,20 @@ final class TopologyCommand implements Callable<Integer> {
     @Option(names = "--out", description = "Write to this file instead of standard output.")
     Path out;
 
+    @Option(names = "--publish",
+            description = "Publish to the profile's diagram.publish targets for the scope, instead of printing.")
+    boolean publish;
+
+    @Option(names = "--profile", description = "Platform profile with diagram.publish, for --publish.")
+    Path profile;
+
+    @Option(names = "--scope",
+            description = "change or catalog, for --publish. Default: change with --base, else catalog.")
+    String scope;
+
+    @Option(names = "--title", description = "Title for published views. Default: from the scope and services.")
+    String title;
+
     @Spec
     CommandSpec spec;
 
@@ -92,9 +111,12 @@ final class TopologyCommand implements Callable<Integer> {
         Castle castle = new Castle();
         Topology topology = castle.topology(texts, base == null ? null : read(base), Inputs.catalog(catalog),
                 approvals, catalogTopics);
+        if (publish) {
+            return publish(castle, topology);
+        }
         String text = castle.renderTopology(topology, format, View.valueOf(view.toUpperCase(Locale.ROOT)));
         if (markdown) {
-            text = "```" + format + "\n" + text + (text.endsWith("\n") ? "" : "\n") + "```\n";
+            text = fence(format, text);
         }
         if (out != null) {
             Inputs.write(out, text);
@@ -104,6 +126,64 @@ final class TopologyCommand implements Callable<Integer> {
             w.flush();
         }
         return CastleCli.EXIT_PASS;
+    }
+
+    private int publish(Castle castle, Topology topology) {
+        PrintWriter w = spec.commandLine().getOut();
+        PrintWriter e = spec.commandLine().getErr();
+        if (profile == null) {
+            e.println("castle: --publish needs --profile with diagram.publish");
+            return CastleCli.EXIT_USAGE;
+        }
+        String s = scope != null ? scope : base != null ? PublishTarget.CHANGE : PublishTarget.CATALOG;
+        List<PublishTarget> targets = PublishTarget.fromProfileYaml(Inputs.read(profile)).stream()
+                .filter(t -> t.scope().equals(s)).toList();
+        if (targets.isEmpty()) {
+            w.println("No diagram.publish entries for scope " + s + " in " + profile + "; nothing published.");
+            return CastleCli.EXIT_PASS;
+        }
+        for (PublishTarget t : targets) {
+            if (TopologyPublishers.byName(t.to()).isEmpty()) {
+                e.println("castle: no publisher named '" + t.to() + "'. Known: "
+                        + String.join(", ", TopologyPublishers.names()));
+                return CastleCli.EXIT_USAGE;
+            }
+            if (TopologyRenderers.byFormat(t.format()).isEmpty()) {
+                e.println("castle: publisher '" + t.to() + "' asks for unknown format '" + t.format() + "'. Known: "
+                        + String.join(", ", TopologyRenderers.formats()));
+                return CastleCli.EXIT_USAGE;
+            }
+        }
+        String heading = title != null ? title : defaultTitle(s, topology);
+        int exit = CastleCli.EXIT_PASS;
+        for (PublishTarget t : targets) {
+            TopologyPublisher publisher = TopologyPublishers.byName(t.to()).orElseThrow();
+            String text = castle.renderTopology(topology, t.format(), t.view());
+            try {
+                TopologyPublisher.Result r = publisher.publish(
+                        new TopologyPublisher.Publication(s, t.format(), text, heading, topology), t.settings());
+                w.println(t.to() + ": " + r.message());
+            } catch (Exception ex) {
+                // One failing target must not hide the others; the job still fails at the end.
+                e.println("castle: " + t.to() + " failed: " + ex.getMessage());
+                exit = CastleCli.EXIT_FAIL;
+            }
+        }
+        w.flush();
+        return exit;
+    }
+
+    private static String defaultTitle(String scope, Topology t) {
+        if (PublishTarget.CHANGE.equals(scope)) {
+            return "Topology: " + String.join(", ", t.services().stream()
+                    .filter(x -> x.change() != Topology.Change.REMOVED).map(Topology.Service::id).toList());
+        }
+        return "Kafka topology" + (t.environment() == null ? "" : " (" + t.environment() + ")");
+    }
+
+    /** Wraps text in a fenced code block in the given language, ready for Markdown. */
+    static String fence(String language, String text) {
+        return "```" + language + "\n" + text + (text.endsWith("\n") ? "" : "\n") + "```\n";
     }
 
     /** Reads every model file, expanding directories, in a stable order. */

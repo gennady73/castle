@@ -41,14 +41,18 @@ TechDocs, EventCatalog, a wiki. Some want Mermaid, others PlantUML, Graphviz or 
    with automatic layout) implement the same interface. Castle finds them with Java's
    `ServiceLoader`, so an organization can add one by putting a jar next to `castle.jar`
    without changing Castle.
-4. **Publishers are plug-ins too**, in a later step. A publisher takes rendered text and puts it
-   somewhere: the merge request note and a CI file first, then Confluence, Backstage or another
-   portal on demand. The platform profile chooses renderers and publishers per scope, for
+4. **Publishers are plug-ins too.** `TopologyPublisher` (in `castle-core`, interface only) takes
+   rendered text and puts it somewhere. Castle ships `mr-note` (GitLab note or GitHub comment)
+   and `file`; Confluence, Backstage or another portal come as further publishers found through
+   `ServiceLoader`. The platform profile chooses them per scope under `diagram.publish`, for
    example a change view in the merge request note and a catalog view on a Confluence page
-   updated after each merge. Publishers do I/O, so they live outside `castle-core`.
+   updated after each merge. Publishers do I/O, so their implementations live outside
+   `castle-core`, read secrets from environment variables and leave a target untouched when its
+   content is already the same.
 5. **`castle topology`** is the command: models or directories in, one view out
-   (`--format`, `--base`, `--catalog`, `--approvals-result`, `--markdown`). `castle diagram`
-   stays as it is for the single-service view.
+   (`--format`, `--base`, `--catalog`, `--approvals-result`, `--markdown`), or, with
+   `--publish --profile ... --scope change|catalog`, every matching profile target.
+   `castle diagram` stays as it is for the single-service view.
 
 ## Consequences
 

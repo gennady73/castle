@@ -68,17 +68,19 @@ public final class GitHubGate {
         return new ApprovalResult(result.outcome(), result.modelHash(), result.items(), messages);
     }
 
-    /** Adds Castle's comment, or replaces the one it posted before. */
-    public void upsertComment(long number, String name, String body) throws IOException, InterruptedException {
+    /** Adds Castle's comment, or replaces the one it posted before. Returns false when it was already up to date. */
+    public boolean upsertComment(long number, String name, String body) throws IOException, InterruptedException {
         String marked = marker(name) + "\n" + body;
         for (GitHubApi.Comment c : api.comments(number)) {
             if (c.body().startsWith(marker(name))) {
                 if (!c.body().equals(marked)) {
                     api.updateComment(c.id(), marked);
+                    return true;
                 }
-                return;
+                return false;
             }
         }
         api.createComment(number, marked);
+        return true;
     }
 }
