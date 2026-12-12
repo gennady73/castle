@@ -114,6 +114,11 @@ castle-check:
     - |
       if [ -z "$CASTLE_PLATFORM_PROJECT" ]; then
         printf '\n> **Warning:** the profile and catalog were read from this merge request'"'"'s own branch, so it can change the rules it is checked against. Set `CASTLE_PLATFORM_PROJECT` (ADR 0014).\n' >> castle/report.md
+      elif [ -s .castle-platform/source ]; then
+        # Show approvers where the rules came from, so a changed project or ref is visible.
+        printf '\nRules from `%s` at `%s` (commit %s).\n' \
+          "$(sed -n 's/^project=//p' .castle-platform/source)" "$(sed -n 's/^ref=//p' .castle-platform/source)" \
+          "$(sed -n 's/^commit=//p' .castle-platform/source | cut -c1-12)" >> castle/report.md
       fi
     - cat castle/report.md
     - castle gitlab note --file castle/report.md --name check

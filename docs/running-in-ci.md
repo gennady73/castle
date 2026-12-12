@@ -31,6 +31,9 @@ castle approvals --verdict verdict.json --approvals approvals.json --catalog cat
 castle diagram model.asyncapi.yaml --base base.asyncapi.yaml --view decisions --markdown
 ```
 
+Fetch the profile and catalog from a project the merge request can't change, not from its own
+branch. See [Securing the rules](securing-the-rules.md).
+
 ### Schema compatibility
 
 When the profile names a registry (`registry.url`, the Confluent-compatible API root that CI can
