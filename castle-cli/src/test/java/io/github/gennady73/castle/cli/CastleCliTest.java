@@ -419,4 +419,31 @@ class CastleCliTest {
             ScanCommand.Unused.now = null;
         }
     }
+
+    @Test
+    void topologyJoinsModelsAndShowsApprovalState(@TempDir Path tmp) throws IOException {
+        Path verdict = tmp.resolve("verdict.json");
+        Path result = tmp.resolve("approvals.json");
+        run("check", ex("warehouse-service.asyncapi.yaml"), "--profile", ex("profile.yaml"),
+                "--catalog", ex("catalog.json"), "--out", verdict.toString());
+        run("approvals", "--verdict", verdict.toString(), "--approvals", ex("approvals-teammate-only.json"),
+                "--catalog", ex("catalog.json"), "--format", "json");
+        Files.writeString(result, out.toString());
+
+        assertEquals(CastleCli.EXIT_PASS, run("topology", ex("orders-service.asyncapi.yaml"),
+                ex("warehouse-service.asyncapi.yaml"), "--catalog", ex("catalog.json"),
+                "--approvals-result", result.toString(), "--markdown"));
+        String d = out.toString();
+        assertTrue(d.startsWith("```mermaid\nflowchart LR\n"), d);
+        assertTrue(d.contains("Approvals: WAITING"), d);
+        assertTrue(d.trim().endsWith("```"), d);
+
+        Path json = tmp.resolve("topology.json");
+        assertEquals(CastleCli.EXIT_PASS, run("topology", ex("orders-service.asyncapi.yaml"),
+                "--format", "json", "--out", json.toString()));
+        assertTrue(Files.readString(json).contains("\"formatVersion\" : 1"));
+
+        assertEquals(CastleCli.EXIT_USAGE, run("topology", ex("orders-service.asyncapi.yaml"), "--format", "visio"));
+        assertTrue(err.toString().contains("Known: mermaid, json"), err.toString());
+    }
 }

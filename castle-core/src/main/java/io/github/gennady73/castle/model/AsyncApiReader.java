@@ -190,6 +190,7 @@ public final class AsyncApiReader {
                 channelId,
                 new LinkedHashMap<>(map(op.get(Extensions.RATES), child(pointer, Extensions.RATES))),
                 access.get("principal") instanceof String s ? s : null,
+                access.get("group") instanceof String g ? g : null,
                 pointer);
     }
 

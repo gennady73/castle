@@ -14,6 +14,7 @@ import picocli.CommandLine.Command;
                 CheckCommand.class,
                 ApprovalsCommand.class,
                 DiagramCommand.class,
+                TopologyCommand.class,
                 CompleteCommand.class,
                 HashCommand.class,
                 CatalogCommand.class,

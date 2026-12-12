@@ -16,3 +16,4 @@
 | [0012](0012-provision-from-asyncapi-3.md) | Provision straight from AsyncAPI 3; no SpecMesh export, no TypeScript rewrite | Accepted |
 | [0013](0013-generated-resources-in-the-merge-request.md) | Generated resources travel in the merge request; CI checks they are current | Accepted |
 | [0014](0014-rules-from-the-platform-project.md) | The check reads its rules from the platform project, not the merge request | Accepted |
+| [0015](0015-pluggable-topology-views.md) | Topology views: one neutral model, pluggable renderers and publishers | Proposed |
