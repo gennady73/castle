@@ -65,7 +65,7 @@ public final class RecertifyRound {
             }
             String ref = dryRun ? null : tracker.create(r.title(), Recertification.markdown(r),
                     r.team() == null ? List.of(LABEL) : List.of(LABEL, r.team()));
-            out.add(new Line(r.team(), dryRun ? "would open" : "opened", ref));
+            out.add(new Line(r.team(), dryRun ? "would open" : tracker.existed(ref) ? "waiting" : "opened", ref));
         }
         return out;
     }

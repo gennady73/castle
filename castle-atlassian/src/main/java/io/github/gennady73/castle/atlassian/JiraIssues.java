@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.github.gennady73.castle.issues.IssueMarkers;
 import io.github.gennady73.castle.issues.IssueTracker;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Jira issues in one project as an {@link IssueTracker} (ADR 0016). Refs are issue keys such as
@@ -25,6 +27,7 @@ public final class JiraIssues implements IssueTracker {
     private final String issueType;
     private boolean tasks = true;
     private Duration settle = Duration.ofSeconds(5);
+    private final Set<String> existed = new HashSet<>();
 
     public JiraIssues(JiraApi api, String project, String issueType) {
         if (project == null || !project.matches("[A-Z][A-Z0-9_]+")) {
@@ -61,7 +64,8 @@ public final class JiraIssues implements IssueTracker {
             Optional<Issue> late = issues(labels.get(0)).stream()
                     .filter(i -> i.open() && IssueMarkers.contains(i.description(), marker)).findFirst();
             if (late.isPresent()) {
-                return late.get().ref(); // created by a run moments ago; the search had not caught up
+                existed.add(late.get().ref()); // created by a run moments ago; the search had not caught up
+                return late.get().ref();
             }
         }
         try {
@@ -73,6 +77,11 @@ public final class JiraIssues implements IssueTracker {
             tasks = false; // this site refuses action items in descriptions; use plain bullets
             return api.create(project, issueType, title, Adf.fromMarkdown(markdown, false), labels);
         }
+    }
+
+    @Override
+    public boolean existed(String ref) {
+        return existed.contains(ref);
     }
 
     @Override

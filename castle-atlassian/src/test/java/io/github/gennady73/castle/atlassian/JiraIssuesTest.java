@@ -180,9 +180,19 @@ class JiraIssuesTest {
         hideOnFirstSearch = true;
         var lines = new RecertifyRound(new JiraIssues(api, "KAAS", "Task").settle(java.time.Duration.ZERO))
                 .run(List.of(review()), NOW, false);
-        assertEquals("team-orders: opened KAAS-9", lines.get(0).toString());
+        assertEquals("team-orders: waiting KAAS-9", lines.get(0).toString());
         assertEquals(1, issues.size());
         assertTrue(calls.stream().noneMatch(c -> c.equals("POST /rest/api/3/issue")), calls.toString());
+    }
+
+    @Test
+    void aReportFoundOnTheSecondLookSaysSo() throws Exception {
+        String drift = "<!-- castle-no-drift cluster=prod -->\n### Drift on prod\n\n| Topic | Problem |\n|---|---|\n| `orders.x` | not in Git |\n";
+        JiraIssues jira = new JiraIssues(api, "KAAS", "Task").settle(java.time.Duration.ZERO);
+        assertEquals("opened KAAS-1", ReportIssue.upsert(jira, drift, "Drift on prod", "castle-no-drift", "No drift found."));
+        hideOnFirstSearch = true;
+        assertEquals("found KAAS-1", ReportIssue.upsert(jira, drift, "Drift on prod", "castle-no-drift", "No drift found."));
+        assertEquals(1, issues.size());
     }
 
     @Test

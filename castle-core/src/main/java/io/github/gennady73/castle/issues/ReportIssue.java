@@ -30,6 +30,7 @@ public final class ReportIssue {
         if (clean) {
             return "nothing to report";
         }
-        return "opened " + tracker.create(title, body, List.of(label));
+        String ref = tracker.create(title, body, List.of(label));
+        return (tracker.existed(ref) ? "found " : "opened ") + ref;
     }
 }
