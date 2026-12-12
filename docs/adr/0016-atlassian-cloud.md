@@ -27,11 +27,30 @@ add something without becoming a second place where decisions are made.
      parent: <page id>, image-command: "...", image-format: svg|png, image-width: 1200 }`.
    - Secrets only from the environment: `CASTLE_CONFLUENCE_USER` (account email) and
      `CASTLE_CONFLUENCE_TOKEN` (API token). The site comes from `url` or `CASTLE_CONFLUENCE_URL`.
-3. **Jira is an issue tracker for periodic controls** (scope to be confirmed): recertification
-   rounds and drift or unused findings may open Jira issues instead of GitLab issues, chosen in the
-   profile, with the same report-only rules. The closed issue is the evidence (0005). Linking merge
-   requests to Jira keys is left to Jira's own GitLab integration.
-4. Both use the Cloud REST APIs over basic auth with an API token, through the JDK HTTP client,
+3. **Jira is an issue tracker for periodic controls.** `IssueTracker` in `castle-core` is what the
+   recertification round (`RecertifyRound`) and the scan reports (`ReportIssue`) need; GitLab issues
+   and Jira issues implement it. `castle jira recertify` and `castle jira issue` run the same rounds
+   as their `castle gitlab` twins, with the same report-only rules, and the GitLab template picks
+   one with `CASTLE_ISSUES`. The issue moved to the Done category is the evidence (0005).
+   - Castle finds its issues by label and by the marker's text in the description, never by
+     title. Jira drops HTML comments, so the marker shows as a short code line at the top.
+   - Bodies are converted from Markdown to ADF. Grants to confirm become action items people tick;
+     a site that refuses them gets plain "☐" bullets.
+   - Jira's search is eventually consistent. Before opening an issue Castle waits a few seconds and
+     looks once more, and the GitLab template runs these jobs in one `resource_group`, so a quick
+     rerun does not open a duplicate (seen in the first live run).
+   - Secrets only from the environment: `CASTLE_JIRA_USER` and `CASTLE_JIRA_TOKEN` (the same
+     Atlassian token as Confluence may be used); `CASTLE_JIRA_URL` and `CASTLE_JIRA_PROJECT` name
+     the site and project.
+4. **A developer's Jira request mirrors its merge request** (next step). The request is a Jira
+   issue whose key appears in the merge request title or branch. Castle comments on it with the
+   check result and missing approvals and moves it through the workflow, but the merge request
+   still decides. Castle maps its stages (requested, in progress, awaiting approval, done,
+   rejected) to the site's own status names in the profile, defaulting to Jira's defaults (To Do,
+   In Progress, In Review, Done; rejected is Done plus the label `castle-rejected`). It moves an
+   issue only through a transition the workflow offers and only comments when there is none; a
+   Jira problem never fails the pipeline.
+5. Both use the Cloud REST APIs over basic auth with an API token, through the JDK HTTP client,
    with no Atlassian SDK.
 
 ## Consequences

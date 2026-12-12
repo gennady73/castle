@@ -212,6 +212,9 @@ final class GitLabCommand implements Runnable {
             var lines = new io.github.gennady73.castle.forge.gitlab.GitLabRecertify(connection.api())
                     .run(reviews, java.time.Instant.now(), dryRun);
             PrintWriter w = spec.commandLine().getOut();
+            if (lines.isEmpty()) {
+                w.println("no grants found in " + gitops + ": nothing to recertify (are these the folders with the KafkaUser resources?)");
+            }
             lines.forEach(w::println);
             w.flush();
             return CastleCli.EXIT_PASS;
@@ -244,24 +247,9 @@ final class GitLabCommand implements Runnable {
         @Override
         public Integer call() throws Exception {
             String body = Inputs.read(file);
-            String marker = body.lines().findFirst().orElse("");
-            var api = connection.api();
-            var open = api.issues(label).stream()
-                    .filter(i -> "opened".equals(i.state()) && i.description().contains(marker)).findFirst();
             PrintWriter w = spec.commandLine().getOut();
-            boolean clean = cleanIf != null && body.contains(cleanIf);
-            if (open.isPresent()) {
-                if (!open.get().description().equals(body)) {
-                    api.updateIssueDescription(open.get().iid(), body);
-                    w.println("updated #" + open.get().iid());
-                } else {
-                    w.println("unchanged #" + open.get().iid());
-                }
-            } else if (clean) {
-                w.println("nothing to report");
-            } else {
-                w.println("opened #" + api.createIssue(title, body, List.of(label)));
-            }
+            w.println(io.github.gennady73.castle.issues.ReportIssue.upsert(
+                    new io.github.gennady73.castle.forge.gitlab.GitLabIssues(connection.api()), body, title, label, cleanIf));
             w.flush();
             return CastleCli.EXIT_PASS;
         }

@@ -280,13 +280,16 @@ castle-catalog-refresh:
 # team lists the grants on its topics from the KafkaUser files in CASTLE_RECERTIFY_GITOPS
 # (comma-separated folders). A team gets a new issue when its period (profile recertify.days) has
 # passed since the last one was closed; an issue open longer is labelled castle-overdue. Report only.
+# The issues live in GitLab, or in Jira with CASTLE_ISSUES=jira (this and the scan jobs below), which
+# also needs CASTLE_JIRA_URL, CASTLE_JIRA_PROJECT, CASTLE_JIRA_USER and a masked CASTLE_JIRA_TOKEN (ADR 0016).
 castle-recertify:
   extends: .castle
   stage: test
+  resource_group: castle-issues
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_RECERTIFY == "true" && $CASTLE_RECERTIFY_GITOPS
   script:
-    - castle gitlab recertify --gitops "$CASTLE_RECERTIFY_GITOPS" --catalog "$CASTLE_CATALOG" --profile "$CASTLE_PROFILE"
+    - castle "${CASTLE_ISSUES:-gitlab}" recertify --gitops "$CASTLE_RECERTIFY_GITOPS" --catalog "$CASTLE_CATALOG" --profile "$CASTLE_PROFILE"
 
 # no-drift (level 5) and unused-resources (dev and test, a warning only): from a schedule with
 # CASTLE_SCAN=true. They read the cluster with the Kafka Admin API (CASTLE_KAFKA_BOOTSTRAP, and
@@ -297,6 +300,7 @@ castle-recertify:
 .castle-scan:
   extends: .castle
   stage: test
+  resource_group: castle-issues
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_SCAN == "true" && $CASTLE_KAFKA_BOOTSTRAP && $CASTLE_SCAN_GITOPS
   variables:
@@ -314,7 +318,7 @@ castle-no-drift:
     - castle scan drift --bootstrap "$CASTLE_KAFKA_BOOTSTRAP" $cfg --gitops "$CASTLE_SCAN_GITOPS"
         --name "${CASTLE_SCAN_NAME:-$CASTLE_KAFKA_BOOTSTRAP}" --out castle/no-drift.md
     - |
-      castle gitlab issue --file castle/no-drift.md --label castle-no-drift \
+      castle "${CASTLE_ISSUES:-gitlab}" issue --file castle/no-drift.md --label castle-no-drift \
         --title "Castle no-drift: ${CASTLE_SCAN_NAME:-$CASTLE_KAFKA_BOOTSTRAP}" --clean-if "is declared in Git."
 
 castle-unused:
@@ -328,5 +332,5 @@ castle-unused:
     - castle scan unused --bootstrap "$CASTLE_KAFKA_BOOTSTRAP" $cfg $prod --gitops "$CASTLE_SCAN_GITOPS"
         --days "${CASTLE_UNUSED_DAYS:-30}" --name "${CASTLE_SCAN_NAME:-$CASTLE_KAFKA_BOOTSTRAP}" --out castle/unused.md
     - |
-      castle gitlab issue --file castle/unused.md --label castle-unused \
+      castle "${CASTLE_ISSUES:-gitlab}" issue --file castle/unused.md --label castle-unused \
         --title "Castle unused resources: ${CASTLE_SCAN_NAME:-$CASTLE_KAFKA_BOOTSTRAP}" --clean-if "No cleanup candidates."
