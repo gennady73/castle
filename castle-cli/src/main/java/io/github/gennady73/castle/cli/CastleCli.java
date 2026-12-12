@@ -22,6 +22,7 @@ import picocli.CommandLine.Command;
                 GenerateCommand.class,
                 GitLabCommand.class,
                 GitHubCommand.class,
+                JiraCommand.class,
                 RecertifyCommand.class,
                 ScanCommand.class
         })

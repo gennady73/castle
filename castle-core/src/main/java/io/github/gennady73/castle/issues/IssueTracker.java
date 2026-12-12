@@ -1,0 +1,46 @@
+package io.github.gennady73.castle.issues;
+
+import java.time.Instant;
+import java.util.List;
+
+/**
+ * Where Castle's periodic controls keep their issues: GitLab issues or Jira (ADR 0016). Castle
+ * finds its own issues by label and by a marker line in the description, never by title, so
+ * people can rename them. Bodies are Markdown; an implementation converts them as needed.
+ */
+public interface IssueTracker {
+
+    /**
+     * One issue.
+     *
+     * @param ref how people refer to it, such as {@code #12} or {@code KAAS-7}
+     * @param description the body as plain text or Markdown, searched for markers
+     * @param open false once the issue is closed or done
+     */
+    record Issue(String ref, String title, String description, boolean open, Instant createdAt, Instant closedAt,
+            List<String> labels) {
+        public Issue {
+            labels = labels == null ? List.of() : List.copyOf(labels);
+        }
+    }
+
+    /** Every issue with this label, open and closed. */
+    List<Issue> issues(String label) throws Exception;
+
+    /** @return the new issue's {@link Issue#ref()} */
+    String create(String title, String markdown, List<String> labels) throws Exception;
+
+    void updateDescription(Issue issue, String markdown) throws Exception;
+
+    void addLabels(Issue issue, List<String> labels) throws Exception;
+
+    void comment(Issue issue, String markdown) throws Exception;
+
+    /**
+     * Whether the issue's body already says {@code markdown}. Trackers that store another format
+     * compare what they can.
+     */
+    default boolean sameDescription(Issue issue, String markdown) {
+        return issue.description().equals(markdown);
+    }
+}

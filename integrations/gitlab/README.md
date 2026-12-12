@@ -102,6 +102,12 @@ team's period has passed since then. An issue open longer than the period is lab
 `castle-overdue`, with one note. Castle revokes nothing; removing a grant is a change to the model
 that requests it. Preview a round with `castle recertify` or `castle gitlab recertify --dry-run`.
 
+To keep these issues, and the drift and unused reports below, in Jira instead, set
+`CASTLE_ISSUES=jira` with `CASTLE_JIRA_URL` (such as `https://example.atlassian.net`),
+`CASTLE_JIRA_PROJECT` (the project key), `CASTLE_JIRA_USER` (the account email) and a masked
+`CASTLE_JIRA_TOKEN` (an Atlassian API token). Grants become action items to tick, and moving the
+issue to Done is the evidence. See [ADR 0016](../../docs/adr/0016-atlassian-cloud.md).
+
 ## Drift and unused topics
 
 Two scheduled scans read the cluster through the Kafka Admin API and change nothing on it. Turn
