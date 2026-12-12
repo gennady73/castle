@@ -24,7 +24,7 @@ add something without becoming a second place where decisions are made.
    - A hash of the body and image is kept in the page property `castle-topology-hash`; an unchanged
      view writes nothing and adds no page version.
    - Profile: `{ to: confluence, scope: catalog, format: mermaid, space: KAAS, page: "Kafka topology",
-     parent: <page id>, image-command: "...", image-format: svg|png }`.
+     parent: <page id>, image-command: "...", image-format: svg|png, image-width: 1200 }`.
    - Secrets only from the environment: `CASTLE_CONFLUENCE_USER` (account email) and
      `CASTLE_CONFLUENCE_TOKEN` (API token). The site comes from `url` or `CASTLE_CONFLUENCE_URL`.
 3. **Jira is an issue tracker for periodic controls** (scope to be confirmed): recertification

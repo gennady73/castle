@@ -179,8 +179,21 @@ class ConfluencePublisherTest {
         assertTrue(attachments.get(0).contains("filename=\"castle-topology.svg\""), attachments.get(0));
         assertTrue(attachments.get(0).contains("flowchart LR"), attachments.get(0));
         assertTrue(pageBody.contains("<ri:attachment ri:filename=\"castle-topology.svg\" />"), pageBody);
+        assertTrue(pageBody.contains("ac:layout=\"full-width\" ac:width=\"1200\""), pageBody);
         assertTrue(pageBody.contains("ac:name=\"expand\""), pageBody);
         assertEquals(2, pageVersion);
+    }
+
+    @Test
+    void aRendererThatNeverWritesTheSameBytesDoesNotCauseUpdates() throws Exception {
+        // Writes a different image on every run, as some renderers do.
+        Map<String, String> settings = Map.of("space", "KAAS", "page", "Kafka topology",
+                "image-command", "sh -c date${IFS}+%s%N>{out}");
+        ConfluencePublisher p = new ConfluencePublisher();
+        assertTrue(p.publish(publication("warehouse"), settings).changed());
+        TopologyPublisher.Result again = p.publish(publication("warehouse"), settings);
+        assertFalse(again.changed(), again.message());
+        assertEquals(1, attachments.size());
     }
 
     @Test
