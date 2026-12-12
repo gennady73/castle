@@ -493,7 +493,8 @@ class CastleCliTest {
 
         Files.writeString(profile, "diagram:\n  publish:\n    - { to: visio-portal, scope: catalog }\n");
         assertEquals(CastleCli.EXIT_USAGE, run(catalogRun));
+        // Plug-in publishers on the class path add to the list, so check only for the built-ins.
         assertTrue(err.toString().contains("no publisher named 'visio-portal'. Known: "), err.toString());
-        assertTrue(err.toString().contains("file, mr-note"), err.toString());
+        assertTrue(err.toString().contains("file") && err.toString().contains("mr-note"), err.toString());
     }
 }
