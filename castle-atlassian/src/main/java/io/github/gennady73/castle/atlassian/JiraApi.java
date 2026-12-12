@@ -34,6 +34,10 @@ public class JiraApi {
             Instant resolved, List<String> labels) {
     }
 
+    /** A comment on an issue. */
+    public record Comment(String id, JsonNode body) {
+    }
+
     /** A transition the workflow offers from the issue's current status. */
     public record Transition(String id, String name, String to) {
     }
@@ -122,6 +126,22 @@ public class JiraApi {
         ObjectNode b = JSON.createObjectNode();
         b.set("body", body);
         send(json("/rest/api/3/issue/" + enc(key) + "/comment").POST(ofJson(b)));
+    }
+
+    /** The issue's comments, oldest first (first 100). */
+    public List<Comment> comments(String key) throws IOException, InterruptedException {
+        List<Comment> out = new ArrayList<>();
+        for (JsonNode c : send(request("/rest/api/3/issue/" + enc(key) + "/comment?maxResults=100&orderBy=created").GET())
+                .path("comments")) {
+            out.add(new Comment(c.path("id").asText(), c.path("body")));
+        }
+        return out;
+    }
+
+    public void updateComment(String key, String commentId, JsonNode body) throws IOException, InterruptedException {
+        ObjectNode b = JSON.createObjectNode();
+        b.set("body", body);
+        send(json("/rest/api/3/issue/" + enc(key) + "/comment/" + enc(commentId)).PUT(ofJson(b)));
     }
 
     public List<Transition> transitions(String key) throws IOException, InterruptedException {
