@@ -25,6 +25,7 @@
     <module>castle-discover</module>
     <module>castle-generate</module>
     <module>castle-forge</module>
+    <module>castle-atlassian</module>
     <module>castle-cli</module>
   </modules>
 
@@ -63,6 +64,11 @@
       <dependency>
         <groupId>io.github.gennady73.castle</groupId>
         <artifactId>castle-forge</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>io.github.gennady73.castle</groupId>
+        <artifactId>castle-atlassian</artifactId>
         <version>${project.version}</version>
       </dependency>
       <dependency>
