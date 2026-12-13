@@ -90,7 +90,7 @@ castle-platform:
   rules:
     - if: $CASTLE_PLATFORM_PROJECT =~ /.+/ && $CASTLE_MODEL =~ /.+/ && $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CASTLE_PLATFORM_PROJECT =~ /.+/ && $CI_PIPELINE_SOURCE == "schedule"
-    - if: $CASTLE_PLATFORM_PROJECT =~ /.+/ && $CASTLE_TOPOLOGY_MODELS =~ /.+/ && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CASTLE_PLATFORM_PROJECT =~ /.+/ && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($CASTLE_TOPOLOGY_MODELS =~ /.+/ || $CASTLE_JIRA_REQUESTS == "true")
   variables:
     GIT_STRATEGY: none                     # nothing from the merge request is needed here
   script:
@@ -110,6 +110,19 @@ castle-platform:
     paths: [.castle-platform/profile.yaml, .castle-platform/catalog.json, .castle-platform/source]
     expire_in: 30 days
 
+# A merge request that changes no model gets no Castle jobs. This job keeps its pipeline from being
+# empty, so "Pipelines must succeed" still lets it merge.
+castle-no-model:
+  stage: test
+  image:
+    name: $CASTLE_GIT_IMAGE
+    entrypoint: [""]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL !~ /.+/
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - echo "This merge request changes no Castle model; nothing for Castle to check."
 castle-check:
   extends: .castle
   stage: test
