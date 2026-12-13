@@ -35,12 +35,26 @@ class RuntimeScanTest {
                         new RuntimeScan.ClusterAcl("User:someone", "TOPIC", "LITERAL", "x", "READ", "DENY")),
                 GIT, GRANTS, List.of("__", "_", "strimzi-"));
         assertEquals(List.of("adhoc.test"), r.unmanagedTopics());
-        assertEquals(List.of("WRITE", "READ"), r.unmanagedAcls().stream().map(RuntimeScan.ClusterAcl::operation).toList());
+        assertEquals(List.of("READ", "WRITE"), r.unmanagedAcls().stream().map(RuntimeScan.ClusterAcl::operation).toList());
         String md = RuntimeScan.driftMarkdown(r, "kaas-dev");
         assertTrue(md.startsWith("<!-- castle-no-drift cluster=kaas-dev -->"), md);
         assertTrue(md.contains("- `adhoc.test`") && md.contains("`User:someone`: READ on topic `orders.` (prefixed)"), md);
         assertTrue(RuntimeScan.driftMarkdown(new RuntimeScan.DriftReport(List.of(), List.of()), "c")
                 .contains("Every topic and ACL on the cluster is declared in Git."));
+    }
+
+    @Test
+    void driftListsAclsInAFixedOrderWhateverTheClusterReturns() {
+        List<RuntimeScan.ClusterAcl> acls = List.of(
+                new RuntimeScan.ClusterAcl("User:b", "TOPIC", "LITERAL", "t2", "WRITE", "ALLOW"),
+                new RuntimeScan.ClusterAcl("User:a", "TOPIC", "LITERAL", "t1", "READ", "ALLOW"),
+                new RuntimeScan.ClusterAcl("User:a", "GROUP", "LITERAL", "g", "READ", "ALLOW"),
+                new RuntimeScan.ClusterAcl("User:a", "TOPIC", "LITERAL", "t1", "DESCRIBE", "ALLOW"));
+        List<RuntimeScan.ClusterAcl> reversed = new java.util.ArrayList<>(acls);
+        java.util.Collections.reverse(reversed);
+        String md = RuntimeScan.driftMarkdown(RuntimeScan.drift(List.of(), acls, GIT, GRANTS, List.of()), "c");
+        assertEquals(md, RuntimeScan.driftMarkdown(RuntimeScan.drift(List.of(), reversed, GIT, GRANTS, List.of()), "c"));
+        assertTrue(md.indexOf("`User:a`: READ on group") < md.indexOf("`User:a`: DESCRIBE on topic"), md);
     }
 
     @Test

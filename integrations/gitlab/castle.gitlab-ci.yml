@@ -333,7 +333,9 @@ castle-recertify:
 # CASTLE_KAFKA_CONFIG: a File-type CI/CD variable with the admin client's security properties,
 # read-only rights: Describe on topics and groups, DescribeConfigs, Describe on the cluster for
 # ACLs) and the GitOps folders in CASTLE_SCAN_GITOPS, and keep one issue per report up to date.
-# Nothing on the cluster is changed.
+# Nothing on the cluster is changed. no-drift skips topics whose names start with __, _, strimzi- or
+# strimzi. (internal, operator and Cruise Control topics); CASTLE_SCAN_IGNORE replaces that list,
+# comma-separated, for example "__,_,strimzi-,strimzi.,connect-".
 .castle-scan:
   extends: .castle
   stage: test
@@ -352,7 +354,8 @@ castle-no-drift:
   script:
     - mkdir -p castle
     - cfg=""; [ -n "$CASTLE_KAFKA_CONFIG" ] && cfg="--command-config $CASTLE_KAFKA_CONFIG"
-    - castle scan drift --bootstrap "$CASTLE_KAFKA_BOOTSTRAP" $cfg --gitops "$CASTLE_SCAN_GITOPS"
+    - ign=""; [ -n "$CASTLE_SCAN_IGNORE" ] && ign="--ignore-prefix $CASTLE_SCAN_IGNORE"
+    - castle scan drift --bootstrap "$CASTLE_KAFKA_BOOTSTRAP" $cfg $ign --gitops "$CASTLE_SCAN_GITOPS"
         --name "${CASTLE_SCAN_NAME:-$CASTLE_KAFKA_BOOTSTRAP}" --out castle/no-drift.md
     - |
       castle "${CASTLE_ISSUES:-gitlab}" issue --file castle/no-drift.md --label castle-no-drift \

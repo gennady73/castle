@@ -83,6 +83,10 @@ public final class RuntimeScan {
                 acls.add(a);
             }
         }
+        // The Admin API returns bindings in no fixed order; sort so the report (and its issue) is stable.
+        acls.sort(java.util.Comparator.comparing(ClusterAcl::principal).thenComparing(ClusterAcl::resourceType)
+                .thenComparing(ClusterAcl::resource).thenComparing(ClusterAcl::patternType)
+                .thenComparing(ClusterAcl::operation));
         return new DriftReport(topics, List.copyOf(acls));
     }
 
