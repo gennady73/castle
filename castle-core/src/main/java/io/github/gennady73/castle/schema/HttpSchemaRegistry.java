@@ -144,7 +144,7 @@ public final class HttpSchemaRegistry implements SchemaRegistry {
                 req.header("Authorization", authorization);
             }
             HttpResponse<String> res = client.send(req.build(), HttpResponse.BodyHandlers.ofString());
-            // 3.3.4 answers 400 with the causes (seen live on the sandbox); later versions 409.
+            // The API spec lists 409; 3.3.4 answers 400 with the causes (seen live on the sandbox).
             return res.statusCode() == 400 || res.statusCode() == 409 ? violations(res.body()) : List.of();
         } catch (IOException | IllegalArgumentException e) {
             return List.of();
