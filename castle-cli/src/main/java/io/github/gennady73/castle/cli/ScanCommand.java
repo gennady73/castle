@@ -89,7 +89,7 @@ final class ScanCommand implements Runnable {
         @Mixin
         Cluster cluster;
 
-        @Option(names = "--ignore-prefix", split = ",", defaultValue = "__,_,strimzi-",
+        @Option(names = "--ignore-prefix", split = ",", defaultValue = "__,_,strimzi-,strimzi.",
                 description = "Topic name prefixes to skip, such as internal and operator topics. Default: ${DEFAULT-VALUE}.")
         List<String> ignore;
 

@@ -24,6 +24,10 @@ final class ApprovalsMarkdown {
         for (String m : result.messages()) {
             sb.append("- ").append(m).append('\n');
         }
+        if (result.outcome() == ApprovalResult.Outcome.MERGEABLE) {
+            // This note covers approvals only; a failing check or stale generated files still block the merge.
+            sb.append('\n').append("Approvals are complete. The merge also needs the rest of the pipeline to pass.\n");
+        }
         if (result.outcome() == ApprovalResult.Outcome.WAITING && waitingHint != null) {
             sb.append('\n').append(waitingHint).append('\n');
         }

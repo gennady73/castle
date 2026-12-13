@@ -195,6 +195,11 @@ final class JiraCommand implements Runnable {
             List<String> keys = JiraRequests.keys(where, project);
             if (keys.isEmpty()) {
                 w.println("no " + project + " issue key in: " + where.strip().replace('\n', ' '));
+                if (text == null && env.apply("CI_MERGE_REQUEST_TITLE") != null) {
+                    // The merge commit on the default branch carries the title and branch, not the
+                    // description, so only those two can link the request through to Done.
+                    w.println("Put the key in the merge request title or branch name; the description is not read.");
+                }
                 w.flush();
                 return CastleCli.EXIT_PASS;
             }

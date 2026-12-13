@@ -49,9 +49,14 @@ public interface IssueTracker {
 
     /**
      * Whether the issue's body already says {@code markdown}. Trackers that store another format
-     * compare what they can.
+     * compare what they can. Line endings and trailing whitespace don't count: GitLab, for one,
+     * drops the final newline, and comparing exactly would rewrite the issue on every run.
      */
     default boolean sameDescription(Issue issue, String markdown) {
-        return issue.description().equals(markdown);
+        return issue.description() != null && normalized(issue.description()).equals(normalized(markdown));
+    }
+
+    private static String normalized(String text) {
+        return text.replace("\r\n", "\n").stripTrailing();
     }
 }
