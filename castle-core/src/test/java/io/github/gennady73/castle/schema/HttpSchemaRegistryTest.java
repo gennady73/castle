@@ -78,9 +78,10 @@ class HttpSchemaRegistryTest {
             seen.add(ex.getRequestMethod() + " " + ex.getRequestURI() + " " + body);
             boolean dryRun = ex.getRequestURI().getPath().startsWith("/apis/registry/v3/");
             byte[] b = (dryRun
-                    ? "{\"causes\":[{\"description\":\"FIELD_NO_DEFAULT\",\"context\":\"/fields/2\"}],\"status\":409}"
+                    ? "{\"causes\":[{\"description\":\"FIELD_NO_DEFAULT\",\"context\":\"/fields/2\"}],\"status\":400,"
+                            + "\"name\":\"RuleViolationException\"}"
                     : "{\"is_compatible\":false}").getBytes(StandardCharsets.UTF_8);
-            ex.sendResponseHeaders(dryRun ? 409 : 200, b.length);
+            ex.sendResponseHeaders(dryRun ? 400 : 200, b.length); // as Apicurio 3.3.4 answers
             ex.getResponseBody().write(b);
             ex.close();
         });
