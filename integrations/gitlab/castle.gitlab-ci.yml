@@ -55,6 +55,8 @@ variables:
   CASTLE_ASYNCAPI_IMAGE: node:22
   CASTLE_ASYNCAPI: npx --yes @asyncapi/cli@6.3.1
 
+# Rules test settings with `$VAR =~ /.+/`, never a bare `$VAR`: the settings above default to "", and
+# GitLab treats an empty variable on the left of && as true (only the whole expression is tested).
 .castle:
   image: $CASTLE_IMAGE
   before_script:
@@ -86,8 +88,9 @@ castle-platform:
     name: $CASTLE_GIT_IMAGE
     entrypoint: [""]
   rules:
-    - if: $CASTLE_PLATFORM_PROJECT && ($CI_PIPELINE_SOURCE == "merge_request_event" || $CI_PIPELINE_SOURCE == "schedule")
-    - if: $CASTLE_PLATFORM_PROJECT && $CASTLE_TOPOLOGY_MODELS && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CASTLE_PLATFORM_PROJECT =~ /.+/ && $CASTLE_MODEL =~ /.+/ && $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CASTLE_PLATFORM_PROJECT =~ /.+/ && $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CASTLE_PLATFORM_PROJECT =~ /.+/ && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($CASTLE_TOPOLOGY_MODELS =~ /.+/ || $CASTLE_JIRA_REQUESTS == "true")
   variables:
     GIT_STRATEGY: none                     # nothing from the merge request is needed here
   script:
@@ -107,12 +110,25 @@ castle-platform:
     paths: [.castle-platform/profile.yaml, .castle-platform/catalog.json, .castle-platform/source]
     expire_in: 30 days
 
+# A merge request that changes no model gets no Castle jobs. This job keeps its pipeline from being
+# empty, so "Pipelines must succeed" still lets it merge.
+castle-no-model:
+  stage: test
+  image:
+    name: $CASTLE_GIT_IMAGE
+    entrypoint: [""]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL !~ /.+/
+  variables:
+    GIT_STRATEGY: none
+  script:
+    - echo "This merge request changes no Castle model; nothing for Castle to check."
 castle-check:
   extends: .castle
   stage: test
   needs: [{job: castle-platform, optional: true}]
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL =~ /.+/
   script:
     - mkdir -p castle
     # Without a platform project the merge request could set its own rules. Refuse that when the
@@ -167,7 +183,7 @@ castle-validate:
   stage: test
   image: $CASTLE_ASYNCAPI_IMAGE
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL && $CASTLE_ASYNCAPI_VALIDATE == "true"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL =~ /.+/ && $CASTLE_ASYNCAPI_VALIDATE == "true"
   variables:
     # OpenShift runners start the job with a random UID and HOME=/, where npx can't write its
     # cache (EACCES on /.npm). Keep npm's cache and the CLI's home inside the build directory.
@@ -185,7 +201,7 @@ castle-generated:
   stage: test
   needs: [{job: castle-platform, optional: true}]
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL && $CASTLE_GENERATED_DIR
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL =~ /.+/ && $CASTLE_GENERATED_DIR =~ /.+/
   script:
     - |
       rc=0
@@ -200,7 +216,7 @@ castle-topology:
   stage: test
   needs: [{job: castle-platform, optional: true}]
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL && $CASTLE_TOPOLOGY == "true"
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL =~ /.+/ && $CASTLE_TOPOLOGY == "true"
   script:
     # The model before the change, from the merge request's base commit. A new model has none,
     # so everything in it shows as added.
@@ -218,7 +234,7 @@ castle-topology-catalog:
   stage: test
   needs: [{job: castle-platform, optional: true}]
   rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push" && $CASTLE_TOPOLOGY_MODELS
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push" && $CASTLE_TOPOLOGY_MODELS =~ /.+/
   script:
     - castle topology "$CASTLE_TOPOLOGY_MODELS" --catalog "$CASTLE_CATALOG" --catalog-topics
         --profile "$CASTLE_PROFILE" --publish --scope catalog
@@ -228,7 +244,7 @@ castle-approvals:
   stage: test
   needs: [castle-check, {job: castle-platform, optional: true}]
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL =~ /.+/
   # Fails while approvals are missing, so "Pipelines must succeed" blocks the merge.
   # castle-sweep retries it once the approvals are enough.
   script:
@@ -251,9 +267,9 @@ castle-approvals:
 castle-jira-request:
   extends: .castle
   stage: test
-  needs: [{job: castle-check, artifacts: true}, {job: castle-approvals, artifacts: true, optional: true}]
+  needs: [{job: castle-check, artifacts: true, optional: true}, {job: castle-approvals, artifacts: true, optional: true}, {job: castle-platform, optional: true}]
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL && $CASTLE_JIRA_REQUESTS == "true" && $CASTLE_JIRA_PROJECT
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL =~ /.+/ && $CASTLE_JIRA_REQUESTS == "true" && $CASTLE_JIRA_PROJECT =~ /.+/
       when: always
   script:
     - |
@@ -267,7 +283,7 @@ castle-jira-done:
   extends: .castle
   stage: test
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CASTLE_JIRA_REQUESTS == "true" && $CASTLE_JIRA_PROJECT
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CASTLE_JIRA_REQUESTS == "true" && $CASTLE_JIRA_PROJECT =~ /.+/
   script:
     - castle jira request --stage done --profile "$CASTLE_PROFILE"
 
@@ -305,9 +321,9 @@ castle-catalog:
 castle-catalog-refresh:
   stage: test
   rules:
-    - if: $CASTLE_CATALOG_PROJECT && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CASTLE_CATALOG_PROJECT =~ /.+/ && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
   inherit:
-    variables: false                      # pass this project's Castle settings on to nobody
+    variables: [CASTLE_CATALOG_PROJECT]   # the rule only sees inherited variables; pass nothing else on
   variables:
     CASTLE_CATALOG_REFRESH: "true"
   trigger:
@@ -324,7 +340,7 @@ castle-recertify:
   stage: test
   resource_group: castle-issues
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_RECERTIFY == "true" && $CASTLE_RECERTIFY_GITOPS
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_RECERTIFY == "true" && $CASTLE_RECERTIFY_GITOPS =~ /.+/
   script:
     - castle "${CASTLE_ISSUES:-gitlab}" recertify --gitops "$CASTLE_RECERTIFY_GITOPS" --catalog "$CASTLE_CATALOG" --profile "$CASTLE_PROFILE"
 
@@ -339,7 +355,7 @@ castle-recertify:
   stage: test
   resource_group: castle-issues
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_SCAN == "true" && $CASTLE_KAFKA_BOOTSTRAP && $CASTLE_SCAN_GITOPS
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_SCAN == "true" && $CASTLE_KAFKA_BOOTSTRAP =~ /.+/ && $CASTLE_SCAN_GITOPS =~ /.+/
   variables:
     CASTLE_SCAN_NAME: $CI_ENVIRONMENT_NAME
   artifacts:
@@ -361,7 +377,7 @@ castle-no-drift:
 castle-unused:
   extends: .castle-scan
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_SCAN == "true" && $CASTLE_KAFKA_BOOTSTRAP && $CASTLE_SCAN_GITOPS && $CASTLE_SCAN_UNUSED == "true"
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $CASTLE_SCAN == "true" && $CASTLE_KAFKA_BOOTSTRAP =~ /.+/ && $CASTLE_SCAN_GITOPS =~ /.+/ && $CASTLE_SCAN_UNUSED == "true"
   script:
     - mkdir -p castle
     - cfg=""; [ -n "$CASTLE_KAFKA_CONFIG" ] && cfg="--command-config $CASTLE_KAFKA_CONFIG"
