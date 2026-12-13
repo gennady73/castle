@@ -60,6 +60,9 @@ the API and decides with its own rules.
    "No GitLab token". Because the variable is not protected, any job in the pipeline can read
    it, which is one more reason for step 2.
 6. In **Settings > Merge requests**, turn on **Pipelines must succeed**.
+   A merge request that changes no Castle model (only docs, for example) still gets a
+   pipeline when `CASTLE_MODEL` is empty: the `castle-no-model` job runs and passes, so this
+   check doesn't block it for lack of a pipeline.
 7. **Let the people who merge actually merge.** If `main` is protected with "Allowed to merge:
    Maintainers", Developers who wrote the change can't merge it even when Castle passes.
    Decide who merges; Castle doesn't change that.
