@@ -251,7 +251,7 @@ castle-approvals:
 castle-jira-request:
   extends: .castle
   stage: test
-  needs: [{job: castle-check, artifacts: true}, {job: castle-approvals, artifacts: true, optional: true}]
+  needs: [{job: castle-check, artifacts: true}, {job: castle-approvals, artifacts: true, optional: true}, {job: castle-platform, optional: true}]
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CASTLE_MODEL && $CASTLE_JIRA_REQUESTS == "true" && $CASTLE_JIRA_PROJECT
       when: always
