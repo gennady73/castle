@@ -60,7 +60,11 @@ Below level 2 an incompatible schema fails the check; an unreachable registry is
 Apicurio answers a subject it doesn't have with "compatible" where Confluent answers 404, so
 Castle then looks up the subject's versions to report it as new. Tested against Apicurio Registry
 3.4 on OpenShift: a new subject, a compatible change, an incompatible one (with Apicurio's reason
-in the finding), `--offline`, and an unreachable registry.
+in the finding), `--offline`, and an unreachable registry. Apicurio before 3.4, including the Red
+Hat build 3.3, answers an incompatible schema without a reason even with `verbose=true`; for a URL
+ending in `/apis/ccompat/v7` Castle then gets the reasons from a dry run on Apicurio's own API
+(`/apis/registry/v3/groups/default/artifacts/<subject>/versions?dryRun=true`), which stores nothing.
+Found with Red Hat build 3.3.4 in the GitLab end-to-end rerun.
 
 If the registry gives no answer, the check fails from level 3 and adds a notice below it. The
 same rule covers missing `x-castle-rates` for `throughput-budget`.

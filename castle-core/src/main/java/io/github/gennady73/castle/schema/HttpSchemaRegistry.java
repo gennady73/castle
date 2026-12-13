@@ -19,10 +19,21 @@ import java.util.List;
  * Registry under {@code /apis/ccompat/v7}. It only reads:
  * {@code POST /compatibility/subjects/<subject>/versions/latest?verbose=true} tests a schema and
  * stores nothing.
+ *
+ * <p>Apicurio before 3.4 (including Red Hat build 3.3) ignores {@code verbose} and answers only
+ * {@code "is_compatible": false}. For an Apicurio URL Castle then asks Apicurio's own API for the
+ * reasons with a dry run ({@code POST /apis/registry/v3/groups/default/artifacts/<subject>/versions?dryRun=true}),
+ * which also stores nothing.
  */
 public final class HttpSchemaRegistry implements SchemaRegistry {
 
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** The default message when the registry says "incompatible" and nothing more. */
+    static final String NO_REASON = "the registry reports the schema as incompatible";
+
+    private static final java.util.regex.Pattern APICURIO_CCOMPAT =
+            java.util.regex.Pattern.compile("^(.*)/apis/ccompat/v[0-9]+$");
 
     private final String url;
     private final String authorization;
@@ -69,6 +80,12 @@ public final class HttpSchemaRegistry implements SchemaRegistry {
             return Answer.of(Result.UNAVAILABLE, "bad registry URL '" + url + "': " + e.getMessage());
         }
         Answer answer = interpret(res.statusCode(), res.body());
+        if (answer.result() == Result.INCOMPATIBLE && answer.messages().equals(List.of(NO_REASON))) {
+            List<String> reasons = apicurioReasons(subject);
+            if (!reasons.isEmpty()) {
+                return new Answer(Result.INCOMPATIBLE, reasons);
+            }
+        }
         if (answer.result() == Result.COMPATIBLE && !hasVersions(subject.name())) {
             // Apicurio answers 200 "compatible" for a subject it doesn't have; Confluent answers 404.
             return Answer.of(Result.NEW_SUBJECT);
@@ -95,6 +112,62 @@ public final class HttpSchemaRegistry implements SchemaRegistry {
             Thread.currentThread().interrupt();
             return true;
         }
+    }
+
+    /**
+     * Apicurio's reasons for refusing the schema, from a dry run on its own API; empty when the URL
+     * is not Apicurio's ccompat API or the dry run gives none.
+     */
+    private List<String> apicurioReasons(Subjects.Subject subject) {
+        java.util.regex.Matcher m = APICURIO_CCOMPAT.matcher(url);
+        if (!m.matches()) {
+            return List.of();
+        }
+        try {
+            JsonNode request = JSON.readTree(subject.body());
+            String schema = request.path("schema").asText(null);
+            if (schema == null) {
+                return List.of();
+            }
+            String type = request.path("schemaType").asText(subject.schemaType() == null ? "AVRO" : subject.schemaType());
+            var content = JSON.createObjectNode();
+            content.putObject("content").put("content", schema)
+                    .put("contentType", "PROTOBUF".equalsIgnoreCase(type) ? "application/x-protobuf" : "application/json");
+            String path = "/apis/registry/v3/groups/default/artifacts/"
+                    + URLEncoder.encode(subject.name(), StandardCharsets.UTF_8).replace("+", "%20") + "/versions?dryRun=true";
+            HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(m.group(1) + path))
+                    .timeout(Duration.ofSeconds(20))
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(content)));
+            if (authorization != null) {
+                req.header("Authorization", authorization);
+            }
+            HttpResponse<String> res = client.send(req.build(), HttpResponse.BodyHandlers.ofString());
+            return res.statusCode() == 409 ? violations(res.body()) : List.of();
+        } catch (IOException | IllegalArgumentException e) {
+            return List.of();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return List.of();
+        }
+    }
+
+    /** Apicurio's rule violation causes as "description at context". Package-private for tests. */
+    static List<String> violations(String body) {
+        List<String> out = new ArrayList<>();
+        try {
+            JSON.readTree(body).path("causes").forEach(c -> {
+                String d = c.path("description").asText("");
+                String ctx = c.path("context").asText("");
+                if (!d.isEmpty()) {
+                    out.add(ctx.isEmpty() ? d : d + " at " + ctx);
+                }
+            });
+        } catch (IOException e) {
+            return List.of();
+        }
+        return List.copyOf(out);
     }
 
     /** A readable reason: some connection errors carry no message, only their type. */
@@ -131,7 +204,7 @@ public final class HttpSchemaRegistry implements SchemaRegistry {
             List<String> messages = new ArrayList<>();
             node.path("messages").forEach(m -> messages.add(m.asText()));
             if (messages.isEmpty()) {
-                messages.add("the registry reports the schema as incompatible");
+                messages.add(NO_REASON);
             }
             return new Answer(Result.INCOMPATIBLE, List.copyOf(messages));
         }

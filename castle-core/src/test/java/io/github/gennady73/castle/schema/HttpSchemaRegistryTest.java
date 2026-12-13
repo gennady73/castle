@@ -69,6 +69,57 @@ class HttpSchemaRegistryTest {
     }
 
     @Test
+    void asksApicurioForTheReasonWhenItsCompatibilityAnswerHasNone() throws Exception {
+        // Apicurio before 3.4 ignores verbose=true; its own API's dry run gives the causes.
+        List<String> seen = new CopyOnWriteArrayList<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", ex -> {
+            String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            seen.add(ex.getRequestMethod() + " " + ex.getRequestURI() + " " + body);
+            boolean dryRun = ex.getRequestURI().getPath().startsWith("/apis/registry/v3/");
+            byte[] b = (dryRun
+                    ? "{\"causes\":[{\"description\":\"FIELD_NO_DEFAULT\",\"context\":\"/fields/2\"}],\"status\":409}"
+                    : "{\"is_compatible\":false}").getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(dryRun ? 409 : 200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        server.start();
+        try {
+            SchemaRegistry.Answer a = new HttpSchemaRegistry("http://127.0.0.1:" + server.getAddress().getPort()
+                    + "/apis/ccompat/v7", null, null).test(new Subjects.Subject("orders created-value", "orders",
+                    "AVRO", "{\"schemaType\":\"AVRO\",\"schema\":\"{\\\"type\\\":\\\"record\\\"}\"}", "/channels/x"));
+            assertEquals(SchemaRegistry.Result.INCOMPATIBLE, a.result());
+            assertEquals(List.of("FIELD_NO_DEFAULT at /fields/2"), a.messages());
+            assertEquals(2, seen.size());
+            assertEquals("POST /apis/registry/v3/groups/default/artifacts/orders%20created-value/versions?dryRun=true "
+                    + "{\"content\":{\"content\":\"{\\\"type\\\":\\\"record\\\"}\",\"contentType\":\"application/json\"}}",
+                    seen.get(1));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void aConfluentRegistryWithoutAReasonKeepsTheDefaultMessage() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", ex -> {
+            byte[] b = "{\"is_compatible\":false}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, b.length);
+            ex.getResponseBody().write(b);
+            ex.close();
+        });
+        server.start();
+        try {
+            SchemaRegistry.Answer a = new HttpSchemaRegistry("http://127.0.0.1:" + server.getAddress().getPort(), null, null)
+                    .test(new Subjects.Subject("s-value", "s", "AVRO", "{\"schema\":\"{}\"}", "/channels/x"));
+            assertEquals(List.of(HttpSchemaRegistry.NO_REASON), a.messages());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void anUnreachableRegistryIsUnavailable() {
         SchemaRegistry.Answer a = new HttpSchemaRegistry("http://127.0.0.1:1", null, null)
                 .test(new Subjects.Subject("s-value", "s", "JSON", "{}", "/channels/x"));
