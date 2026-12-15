@@ -1,6 +1,6 @@
 # 0017. Trial run: Java harness, a throwaway namespace with its own Kafka, opt-in gate
 
-Status: Proposed, 2026-12-15 (load tool pending the maintainer's choice)
+Status: Accepted, 2026-12-15 (Java harness chosen by the maintainer)
 
 ## Context
 
