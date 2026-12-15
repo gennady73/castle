@@ -96,6 +96,9 @@ final class GitLabCommand implements Runnable {
         @Option(names = "--out", description = "Also write the approval result as JSON here (for 'castle jira request').")
         Path out;
 
+        @Option(names = "--evidence", description = "evidence.json from 'castle trial evidence', when the pipeline ran a trial.")
+        Path evidence;
+
         @Spec
         CommandSpec spec;
 
@@ -104,7 +107,7 @@ final class GitLabCommand implements Runnable {
             Verdict v = Inputs.JSON.readValue(Inputs.read(verdict), Verdict.class);
             long iid = Connection.mr(mr);
             GitLabGate gate = new GitLabGate(connection.api());
-            ApprovalResult result = gate.evaluate(iid, v, Inputs.catalog(catalog));
+            ApprovalResult result = gate.evaluate(iid, v, Inputs.catalog(catalog), Inputs.evidence(evidence));
             String report = ApprovalsMarkdown.render(result, WAITING_HINT);
             if (out != null) {
                 java.nio.file.Files.writeString(out, Inputs.JSON.writeValueAsString(result));
@@ -282,6 +285,13 @@ final class GitLabCommand implements Runnable {
                 description = "Path of verdict.json in the check job's artifacts. Default: ${DEFAULT-VALUE}.")
         String verdictArtifact;
 
+        @Option(names = "--trial-job", description = "Name of the trial job, when pipelines run one (for example castle-trial).")
+        String trialJob;
+
+        @Option(names = "--evidence-artifact", defaultValue = "castle/evidence.json",
+                description = "Path of evidence.json in the trial job's artifacts. Default: ${DEFAULT-VALUE}.")
+        String evidenceArtifact;
+
         @Option(names = "--no-note", negatable = true, defaultValue = "true", fallbackValue = "true",
                 description = "Update the approvals note of each merge request it evaluates. Default: on.")
         boolean note;
@@ -292,7 +302,8 @@ final class GitLabCommand implements Runnable {
         @Override
         public Integer call() throws Exception {
             GitLabGate gate = new GitLabGate(connection.api());
-            List<GitLabGate.SweepLine> lines = gate.sweep(checkJob, gateJob, verdictArtifact, Inputs.catalog(catalog));
+            List<GitLabGate.SweepLine> lines = gate.sweep(checkJob, gateJob, verdictArtifact, Inputs.catalog(catalog),
+                    trialJob, evidenceArtifact);
             if (note) {
                 for (GitLabGate.SweepLine l : lines) {
                     if (l.result() != null) {

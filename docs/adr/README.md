@@ -18,3 +18,4 @@
 | [0014](0014-rules-from-the-platform-project.md) | The check reads its rules from the platform project, not the merge request | Accepted |
 | [0015](0015-pluggable-topology-views.md) | Topology views: one neutral model, pluggable renderers and publishers | Proposed |
 | [0016](0016-atlassian-cloud.md) | Confluence and Jira Cloud: read-only page publisher; Jira as an issue tracker for periodic controls | Proposed |
+| [0017](0017-trial-run-harness-and-tier.md) | Trial run: Java harness, throwaway namespace with its own Kafka, opt-in gate | Accepted |

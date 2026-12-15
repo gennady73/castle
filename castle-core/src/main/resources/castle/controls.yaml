@@ -121,6 +121,13 @@ controls:
     when: request
     description: Access is granted to exact names only, with no wildcard or parameter in a principal, group or topic.
 
+  - id: trial-run
+    intent: shared-capacity
+    level: 3
+    by: machine
+    when: approval
+    description: A trial run on synthetic data in the trial tier passed every threshold and negative test, for this model hash. Applies when the profile sets trial.required.
+
   - id: not-self-approved
     intent: separation-of-duties
     level: 4

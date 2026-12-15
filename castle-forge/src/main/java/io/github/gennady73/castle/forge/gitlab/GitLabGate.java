@@ -7,6 +7,7 @@ import io.github.gennady73.castle.approval.ApprovalResult;
 import io.github.gennady73.castle.approval.Approvals;
 import io.github.gennady73.castle.catalog.Catalog;
 import io.github.gennady73.castle.policy.Verdict;
+import io.github.gennady73.castle.trial.Evidence;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -85,8 +86,14 @@ public final class GitLabGate {
     }
 
     public ApprovalResult evaluate(long iid, Verdict verdict, Catalog catalog) throws IOException, InterruptedException {
+        return evaluate(iid, verdict, catalog, null);
+    }
+
+    /** @param evidence trial evidence of this pipeline, or null when there is none */
+    public ApprovalResult evaluate(long iid, Verdict verdict, Catalog catalog, Evidence evidence)
+            throws IOException, InterruptedException {
         Read r = read(iid, verdict);
-        ApprovalResult result = new Castle().approvals(verdict, r.approvals(), catalog);
+        ApprovalResult result = new Castle().approvals(verdict, r.approvals(), catalog, evidence);
         if (r.stale().isEmpty()) {
             return result;
         }
@@ -119,6 +126,15 @@ public final class GitLabGate {
      */
     public List<SweepLine> sweep(String checkJob, String gateJob, String verdictPath, Catalog catalog)
             throws IOException, InterruptedException {
+        return sweep(checkJob, gateJob, verdictPath, catalog, null, null);
+    }
+
+    /**
+     * As above, and with trial evidence read from {@code trialJob}'s artifact at {@code evidencePath}
+     * of the same pipeline, when both are given. A missing artifact counts as no evidence.
+     */
+    public List<SweepLine> sweep(String checkJob, String gateJob, String verdictPath, Catalog catalog,
+            String trialJob, String evidencePath) throws IOException, InterruptedException {
         List<SweepLine> out = new ArrayList<>();
         for (GitLabApi.MergeRequest mr : api.openMergeRequests()) {
             Optional<GitLabApi.Pipeline> pipeline = api.latestPipeline(mr.iid());
@@ -142,7 +158,17 @@ public final class GitLabGate {
                 out.add(new SweepLine(mr.iid(), "skipped", "cannot read " + verdictPath + ": " + e.getMessage()));
                 continue;
             }
-            ApprovalResult result = evaluate(mr.iid(), verdict, catalog);
+            Evidence evidence = null;
+            Optional<GitLabApi.Job> trial = trialJob == null ? Optional.empty()
+                    : jobs.stream().filter(j -> j.name().equals(trialJob)).findFirst();
+            if (trial.isPresent() && evidencePath != null) {
+                try {
+                    evidence = JSON.readValue(api.artifact(trial.get().id(), evidencePath), Evidence.class);
+                } catch (IOException e) {
+                    evidence = null; // no evidence yet: the trial item stays waiting
+                }
+            }
+            ApprovalResult result = evaluate(mr.iid(), verdict, catalog, evidence);
             if (result.outcome() == ApprovalResult.Outcome.MERGEABLE) {
                 api.retryJob(gate.get().id());
                 out.add(new SweepLine(mr.iid(), "retried", gateJob + " job " + gate.get().id(), result));

@@ -1,0 +1,151 @@
+# Castle trial tier: one throwaway namespace per trial, with its own small Kafka.
+# Placeholders: __NS__ (namespace), __EXPIRES__ (UTC epoch seconds after which cleanup deletes it),
+# __MODEL_HASH__ (first 12 hex characters of the model hash). trial-tier.sh fills them in.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: __NS__
+  labels:
+    castle.io/trial: "true"
+    castle.io/model-hash: "__MODEL_HASH__"
+  annotations:
+    castle.io/expires: "__EXPIRES__"
+    openshift.io/description: Castle trial tier. Synthetic data only. Deleted after the trial or when it expires.
+---
+# Its own quota, so trials don't compete with each other or with shared clusters.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: castle-trial
+  namespace: __NS__
+spec:
+  hard:
+    requests.cpu: "4"
+    requests.memory: 6Gi
+    limits.cpu: "10"
+    limits.memory: 8Gi
+    persistentvolumeclaims: "0"     # ephemeral storage only: nothing outlives the trial
+    pods: "12"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: castle-trial
+  namespace: __NS__
+spec:
+  limits:
+    - type: Container
+      default: { cpu: 500m, memory: 512Mi }
+      defaultRequest: { cpu: 100m, memory: 256Mi }
+---
+# The harness makes no outbound calls: it may reach only pods in this namespace and DNS.
+# (The Kafka pods themselves are platform infrastructure: the entity operator talks to the API server.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: castle-trial-harness-egress
+  namespace: __NS__
+spec:
+  podSelector:
+    matchLabels:
+      castle.io/role: harness
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {}
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              dns.operator.openshift.io/daemonset-dns: default
+      ports:
+        - { protocol: UDP, port: 5353 }
+        - { protocol: TCP, port: 5353 }
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaNodePool
+metadata:
+  name: dual
+  namespace: __NS__
+  labels:
+    strimzi.io/cluster: castle-trial
+spec:
+  replicas: 3                        # three brokers, so replicas: 3 and min.insync.replicas from the model work as designed
+  roles: [controller, broker]
+  storage:
+    type: ephemeral
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { cpu: "2", memory: 1536Mi }   # 1 CPU gave 255-432 ms produce p99 on the shared sandbox
+---
+apiVersion: kafka.strimzi.io/v1beta2
+kind: Kafka
+metadata:
+  name: castle-trial
+  namespace: __NS__
+  annotations:
+    strimzi.io/node-pools: enabled
+    strimzi.io/kraft: enabled
+spec:
+  kafka:
+    listeners:
+      - name: tls
+        port: 9093
+        type: internal
+        tls: true
+        authentication:
+          type: scram-sha-512
+    authorization:
+      type: simple
+    config:
+      offsets.topic.replication.factor: 3
+      transaction.state.log.replication.factor: 3
+      transaction.state.log.min.isr: 2
+      default.replication.factor: 3
+      min.insync.replicas: 2
+      auto.create.topics.enable: false
+  entityOperator:
+    topicOperator:
+      resources:
+        requests: { cpu: 50m, memory: 256Mi }
+        limits: { cpu: 250m, memory: 384Mi }
+    userOperator:
+      resources:
+        requests: { cpu: 50m, memory: 256Mi }
+        limits: { cpu: 250m, memory: 384Mi }
+---
+# Feeds topics a model only reads. Write on every topic, nothing else.
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaUser
+metadata:
+  name: castle-trial-feeder
+  namespace: __NS__
+  labels:
+    strimzi.io/cluster: castle-trial
+spec:
+  authentication:
+    type: scram-sha-512
+  authorization:
+    type: simple
+    acls:
+      - resource: { type: topic, name: "*", patternType: literal }
+        operations: [Write, Describe]
+---
+# Authenticates but holds no useful grant: negative tests prove it is refused.
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaUser
+metadata:
+  name: castle-trial-nobody
+  namespace: __NS__
+  labels:
+    strimzi.io/cluster: castle-trial
+spec:
+  authentication:
+    type: scram-sha-512
+  authorization:
+    type: simple
+    acls:
+      - resource: { type: topic, name: castle-trial-none, patternType: literal }
+        operations: [Describe]

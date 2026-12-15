@@ -26,6 +26,10 @@
     </dependency>
     <dependency>
       <groupId>io.github.gennady73.castle</groupId>
+      <artifactId>castle-trial</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.github.gennady73.castle</groupId>
       <artifactId>castle-generate</artifactId>
     </dependency>
     <dependency>

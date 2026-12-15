@@ -35,27 +35,74 @@ design to deploy. From level 3 up, the profile requires other people to approve.
   compliance intent.
 - No outbound calls, so the same tier works on air-gapped sites.
 
+On OpenShift, `integrations/trial/openshift/` implements this as one namespace per trial with
+its own three-broker ephemeral Strimzi Kafka ([ADR 0017](../adr/0017-trial-run-harness-and-tier.md)).
+
 ## Thresholds
 
-Taken from the model's `x-castle-rates`:
+`castle trial plan` derives them from the model, and from the profile's `trial` section where
+the model says nothing:
 
-- Throughput: sustained messages per second at the expected peak.
-- p99 produce and end-to-end latency.
-- Consumer lag under load.
-- Error rate.
+| Check | Of | Pass when | From |
+|---|---|---|---|
+| Throughput | each `send` operation | achieved msg/s >= rate x peakFactor x `minThroughputRatio` (0.95) | `x-castle-rates` |
+| p99 produce latency | each `send` | <= `maxProduceP99Ms` (200) | profile |
+| Error rate | each `send` | <= `maxErrorRate` (0) | profile |
+| p99 end-to-end latency | each `receive` | <= `maxEndToEndP99Ms` (1000) | profile |
+| Consumer lag | each `receive` | <= `maxConsumerLag` | `x-castle-rates.maxConsumerLag`, else profile (10000) |
+| Delivered | each `receive` | received >= 99% of what was sent to the topic during the run | Castle |
 
-Negative tests prove the access design, for example "the consumer cannot
-write" and "an unknown principal is denied".
+A topic the model only reads gets a synthetic feed from `castle-trial-feeder`, so its consumer
+has data. Messages carry the run id, so only this run's messages count.
+
+Negative tests prove the access design. Each must be refused by the broker:
+
+- a reader cannot write to the topic it reads;
+- a reader cannot read with a consumer group it was not granted;
+- a writer cannot read the topic it writes;
+- `castle-trial-nobody`, which authenticates but holds no grant, can neither read nor write.
+
+"Cannot read" tests read the partitions without a consumer group, so the topic permission is
+what the broker refuses, not the group.
+
+## Profile
+
+```yaml
+trial:
+  required: true            # level 3 and up: approvals wait for passing evidence (default false)
+  durationSeconds: 60
+  warmupSeconds: 10         # left out of the latency percentiles (connections, leader elections)
+  minThroughputRatio: 0.95
+  maxProduceP99Ms: 200
+  maxEndToEndP99Ms: 1000
+  maxErrorRate: 0
+  maxConsumerLag: 10000
+  feedMessagesPerSecond: 10
+```
+
+## Commands
+
+```sh
+castle trial plan model.yaml --profile profile.yaml --out plan.json
+castle trial run --plan plan.json --client-config client.properties --credentials /creds \
+    --out measurements.json --evidence evidence.json          # in the trial tier; exit 0 PASS, 1 FAIL
+castle trial evidence --plan plan.json --measurements measurements.json --out evidence.json --link "$ARTIFACT_URL"
+castle approvals --verdict verdict.json --approvals approvals.json --catalog catalog.json --evidence evidence.json
+```
+
+`castle gitlab gate` and `castle github gate` take `--evidence` too, and `castle gitlab sweep`
+reads it from the trial job's artifact with `--trial-job castle-trial`.
 
 ## Load tool
 
-Pick one, not two. Candidates are [xk6-kafka](https://github.com/mostafa/xk6-kafka)
-(supports SASL/SCRAM, TLS and Avro, and k6 pass/fail thresholds; maintained by
-its author, not by the k6 team) and a small Java client harness. The choice is
-an [open question](../open-questions.md).
+A small Java harness in Castle (`castle-trial`, [ADR 0017](../adr/0017-trial-run-harness-and-tier.md)).
+[xk6-kafka](https://github.com/mostafa/xk6-kafka) remains a good tool for capacity tests beyond a
+design's own rates, outside Castle.
 
 ## Evidence
 
+- `evidence.json`: model, model hash, profile hash, plan hash, run id, tier, start and end, and
+  per check the expected value, the measured value and pass or fail.
 - Stored with the merge request and in the evidence bundle.
 - Keyed by the model hash. If the model changes, the evidence is stale and the
   trial must run again.

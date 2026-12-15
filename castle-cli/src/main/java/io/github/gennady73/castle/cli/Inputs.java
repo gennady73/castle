@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import io.github.gennady73.castle.catalog.Catalog;
 import io.github.gennady73.castle.policy.Profile;
+import io.github.gennady73.castle.trial.Evidence;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -32,6 +33,18 @@ final class Inputs {
 
     static Catalog catalog(Path path) {
         return path == null ? Catalog.EMPTY : Catalog.fromJson(read(path));
+    }
+
+    /** Trial evidence, or null without a path. */
+    static Evidence evidence(Path path) {
+        if (path == null) {
+            return null;
+        }
+        try {
+            return JSON.readValue(read(path), Evidence.class);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot parse " + path + " as trial evidence: " + e.getMessage(), e);
+        }
     }
 
     static String json(Object value) {

@@ -1,0 +1,55 @@
+# Deletes trial namespaces whose castle.io/expires time has passed, in case a pipeline died
+# before its own cleanup. Install once per cluster; needs a service account that may list and
+# delete namespaces labelled castle.io/trial=true (namespace delete is cluster-scoped).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: castle-trial-reaper
+  namespace: castle-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: castle-trial-reaper
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [list, get, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: castle-trial-reaper
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: castle-trial-reaper }
+subjects:
+  - { kind: ServiceAccount, name: castle-trial-reaper, namespace: castle-system }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: castle-trial-reaper
+  namespace: castle-system
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          serviceAccountName: castle-trial-reaper
+          restartPolicy: Never
+          containers:
+            - name: reaper
+              image: registry.redhat.io/openshift4/ose-cli:latest
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  now=$(date +%s)
+                  oc get ns -l castle.io/trial=true \
+                    -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.annotations.castle\.io/expires}{"\n"}{end}' |
+                  while read -r ns expires; do
+                    if [ -n "$expires" ] && [ "$expires" -lt "$now" ]; then
+                      echo "deleting expired trial namespace $ns"; oc delete ns "$ns" --wait=false
+                    fi
+                  done

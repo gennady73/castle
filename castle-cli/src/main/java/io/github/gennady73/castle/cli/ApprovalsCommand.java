@@ -28,6 +28,9 @@ final class ApprovalsCommand implements Callable<Integer> {
     @Option(names = "--catalog", description = "Catalog snapshot (JSON), for team membership.")
     Path catalog;
 
+    @Option(names = "--evidence", description = "evidence.json from 'castle trial evidence'. Needed from level 3 when the profile sets trial.required.")
+    Path evidence;
+
     @Option(names = "--format", defaultValue = "text", description = "text or json.")
     String format;
 
@@ -38,7 +41,7 @@ final class ApprovalsCommand implements Callable<Integer> {
     public Integer call() throws JsonProcessingException {
         Verdict v = Inputs.JSON.readValue(Inputs.read(verdict), Verdict.class);
         ApprovalResult result = new Castle().approvals(v, Approvals.fromJson(Inputs.read(approvals)),
-                Inputs.catalog(catalog));
+                Inputs.catalog(catalog), Inputs.evidence(evidence));
         PrintWriter w = spec.commandLine().getOut();
         if ("json".equals(format)) {
             w.println(Inputs.json(result));

@@ -20,6 +20,11 @@ import io.github.gennady73.castle.topology.Topology;
 import io.github.gennady73.castle.topology.TopologyBuilder;
 import io.github.gennady73.castle.topology.TopologyRenderer;
 import io.github.gennady73.castle.topology.TopologyRenderers;
+import io.github.gennady73.castle.trial.Evidence;
+import io.github.gennady73.castle.trial.Measurements;
+import io.github.gennady73.castle.trial.TrialEvaluator;
+import io.github.gennady73.castle.trial.TrialPlan;
+import io.github.gennady73.castle.trial.TrialPlanner;
 import java.util.List;
 
 /**
@@ -57,6 +62,26 @@ public final class Castle {
     /** Whether the approvals given so far satisfy the verdict. The requester never counts. */
     public ApprovalResult approvals(Verdict verdict, Approvals approvals, Catalog catalog) {
         return ApprovalEvaluator.evaluate(verdict, approvals, catalog);
+    }
+
+    /**
+     * Whether the approvals and the trial evidence satisfy the verdict. Evidence for another model
+     * hash is stale; a failed trial for this model blocks the merge.
+     *
+     * @param evidence trial evidence, or null when there is none
+     */
+    public ApprovalResult approvals(Verdict verdict, Approvals approvals, Catalog catalog, Evidence evidence) {
+        return ApprovalEvaluator.evaluate(verdict, approvals, catalog, evidence);
+    }
+
+    /** The trial plan of a model: load, thresholds and negative tests, from its rates and access. */
+    public TrialPlan trialPlan(String modelText, Profile profile) {
+        return TrialPlanner.plan(modelText, profile);
+    }
+
+    /** Evidence from a trial plan and what the harness measured: pass or fail per threshold. */
+    public Evidence evidence(TrialPlan plan, Measurements measurements) {
+        return TrialEvaluator.evaluate(plan, measurements);
     }
 
     /** Value completion at a 1-based line and column. Works on text that is not valid YAML yet. */
