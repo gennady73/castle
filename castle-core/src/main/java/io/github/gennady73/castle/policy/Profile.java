@@ -28,7 +28,27 @@ public record Profile(
         Naming naming,
         String registryUrl,
         Rates defaultRates,
-        Recertify recertify) {
+        Recertify recertify,
+        Trial trial) {
+
+    /**
+     * Trial-run settings ({@code trial}). Thresholds the model does not set come from here.
+     *
+     * @param required whether approvals need passing trial evidence from level 3 ({@code trial-run}).
+     *        Off by default while phase 3 rolls out, so existing level 3 pipelines keep working
+     * @param durationSeconds how long the load runs
+     * @param minThroughputRatio share of the target rate a producer must reach, 0 to 1
+     * @param maxProduceP99Ms p99 of the time from send to broker acknowledgement
+     * @param maxEndToEndP99Ms p99 of the time from send to receipt by a consumer
+     * @param maxErrorRate failed sends as a share of all sends, 0 to 1
+     * @param maxConsumerLag lag limit for consumers whose operation sets no {@code maxConsumerLag}
+     * @param feedMessagesPerSecond rate of the synthetic producer for topics the model only reads
+     */
+    public record Trial(boolean required, int durationSeconds, double minThroughputRatio, long maxProduceP99Ms,
+            long maxEndToEndP99Ms, double maxErrorRate, long maxConsumerLag, double feedMessagesPerSecond) {
+
+        public static final Trial DEFAULT = new Trial(false, 60, 0.95, 200, 1000, 0.0, 10_000, 10);
+    }
 
     /**
      * How often data owners confirm access ({@code access-recertified}): {@code recertify.days},
@@ -184,7 +204,8 @@ public record Profile(
                 Naming.DEFAULT,
                 null,
                 null,
-                Recertify.DEFAULT);
+                Recertify.DEFAULT,
+                Trial.DEFAULT);
     }
 
     /**
@@ -279,7 +300,44 @@ public record Profile(
                 m.get("registry") instanceof Map<?, ?> reg && reg.get("url") instanceof String u && !u.isBlank()
                         ? u : null,
                 m.get("defaults") instanceof Map<?, ?> defs ? rates(defs.get("rates")) : null,
-                recertify(m.get("recertify"), classifications));
+                recertify(m.get("recertify"), classifications),
+                trial(m.get("trial")));
+    }
+
+    private static Trial trial(Object o) {
+        Trial d = Trial.DEFAULT;
+        if (o == null) {
+            return d;
+        }
+        if (!(o instanceof Map<?, ?> m)) {
+            throw new IllegalArgumentException("trial must be an object");
+        }
+        Trial t = new Trial(
+                m.get("required") instanceof Boolean b ? b : d.required(),
+                (int) number(m, "durationSeconds", d.durationSeconds(), 1, 3600),
+                number(m, "minThroughputRatio", d.minThroughputRatio(), 0, 1),
+                (long) number(m, "maxProduceP99Ms", d.maxProduceP99Ms(), 1, 600_000),
+                (long) number(m, "maxEndToEndP99Ms", d.maxEndToEndP99Ms(), 1, 600_000),
+                number(m, "maxErrorRate", d.maxErrorRate(), 0, 1),
+                (long) number(m, "maxConsumerLag", d.maxConsumerLag(), 0, Long.MAX_VALUE),
+                number(m, "feedMessagesPerSecond", d.feedMessagesPerSecond(), 0.1, 1_000_000));
+        return t;
+    }
+
+    private static double number(Map<?, ?> m, String key, double fallback, double min, double max) {
+        Object v = m.get(key);
+        if (v == null) {
+            return fallback;
+        }
+        if (!(v instanceof Number n) || n.doubleValue() < min || n.doubleValue() > max) {
+            throw new IllegalArgumentException("trial." + key + " must be a number from " + fmt(min) + " to " + fmt(max)
+                    + ", got " + v);
+        }
+        return n.doubleValue();
+    }
+
+    private static String fmt(double d) {
+        return d == Math.rint(d) && Math.abs(d) < 1e15 ? String.valueOf((long) d) : String.valueOf(d);
     }
 
     private static Limits limits(Map<?, ?> l, Map<String, Limits> byClassification) {

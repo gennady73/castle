@@ -91,6 +91,9 @@ final class GitHubCommand implements Runnable {
         @Option(names = "--catalog", description = "Catalog snapshot (JSON), for team membership.")
         Path catalog;
 
+        @Option(names = "--evidence", description = "evidence.json from 'castle trial evidence', when the pipeline ran a trial.")
+        Path evidence;
+
         @Option(names = "--no-comment", negatable = true, defaultValue = "true", fallbackValue = "true",
                 description = "Post or update the approvals comment. Default: on.")
         boolean comment;
@@ -103,7 +106,7 @@ final class GitHubCommand implements Runnable {
             Verdict v = Inputs.JSON.readValue(Inputs.read(verdict), Verdict.class);
             long number = connection.pr();
             GitHubGate gate = new GitHubGate(connection.api());
-            ApprovalResult result = gate.evaluate(number, v, Inputs.catalog(catalog));
+            ApprovalResult result = gate.evaluate(number, v, Inputs.catalog(catalog), Inputs.evidence(evidence));
             String report = ApprovalsMarkdown.render(result,
                     "Approve with a pull request review. The gate runs again on every review.");
             if (comment) {

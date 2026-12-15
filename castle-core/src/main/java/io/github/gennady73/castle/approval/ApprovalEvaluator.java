@@ -1,7 +1,10 @@
 package io.github.gennady73.castle.approval;
 
 import io.github.gennady73.castle.catalog.Catalog;
+import io.github.gennady73.castle.policy.PolicyEngine;
 import io.github.gennady73.castle.policy.Verdict;
+import io.github.gennady73.castle.trial.Evidence;
+import io.github.gennady73.castle.trial.EvidenceCheck;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -13,6 +16,11 @@ import java.util.Optional;
  * <p>Rules: the requester never counts as an approver, at any level. At level 4 and above
  * ({@code not-self-approved}) at least one approval from someone other than the requester is
  * required even when no other control asks for one.
+ *
+ * <p>Trial evidence: when the verdict carries {@code trial-run} (level 3 and up, with the
+ * profile's {@code trial.required}), the merge also waits for passing evidence for the same model
+ * hash. Evidence that is given always counts: a failed trial for this model blocks the merge at
+ * any level.
  */
 public final class ApprovalEvaluator {
 
@@ -20,6 +28,11 @@ public final class ApprovalEvaluator {
     }
 
     public static ApprovalResult evaluate(Verdict verdict, Approvals approvals, Catalog catalog) {
+        return evaluate(verdict, approvals, catalog, null);
+    }
+
+    /** @param evidence trial evidence for the merge request, or null when there is none */
+    public static ApprovalResult evaluate(Verdict verdict, Approvals approvals, Catalog catalog, Evidence evidence) {
         List<String> messages = new ArrayList<>();
         if (verdict.verdict() == Verdict.Outcome.FAIL) {
             messages.add("The request check failed. Fix the findings before approvals count.");
@@ -68,6 +81,25 @@ public final class ApprovalEvaluator {
             if (!unused.isEmpty()) {
                 messages.add("Not counted, not a member of " + String.join(" or ", required) + ": "
                         + String.join(", ", unused) + ".");
+            }
+        }
+
+        boolean trialRequired = verdict.controls().stream()
+                .anyMatch(c -> c.id().equals(PolicyEngine.TRIAL_RUN) && c.status() == Verdict.Status.AT_APPROVAL);
+        if (trialRequired || evidence != null) {
+            EvidenceCheck trial = EvidenceCheck.of(evidence, verdict.modelHash());
+            if (trial.state() == EvidenceCheck.State.FAILED) {
+                messages.add(trial.message());
+                return new ApprovalResult(ApprovalResult.Outcome.BLOCKED, verdict.modelHash(), List.copyOf(items),
+                        List.copyOf(messages));
+            }
+            if (trialRequired) {
+                items.add(new ApprovalResult.Item(PolicyEngine.TRIAL_RUN, "trial tier",
+                        "Level " + verdict.level() + " needs a passing trial run for this model",
+                        trial.state() == EvidenceCheck.State.PASSED ? "trial run " + evidence.runId() : null));
+            }
+            if (trial.state() != EvidenceCheck.State.MISSING || trialRequired) {
+                messages.add(trial.message());
             }
         }
 

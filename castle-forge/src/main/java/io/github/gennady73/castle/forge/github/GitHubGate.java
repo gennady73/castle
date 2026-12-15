@@ -5,6 +5,7 @@ import io.github.gennady73.castle.approval.ApprovalResult;
 import io.github.gennady73.castle.approval.Approvals;
 import io.github.gennady73.castle.catalog.Catalog;
 import io.github.gennady73.castle.policy.Verdict;
+import io.github.gennady73.castle.trial.Evidence;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -58,8 +59,14 @@ public final class GitHubGate {
     }
 
     public ApprovalResult evaluate(long number, Verdict verdict, Catalog catalog) throws IOException, InterruptedException {
+        return evaluate(number, verdict, catalog, null);
+    }
+
+    /** @param evidence trial evidence of this pipeline, or null when there is none */
+    public ApprovalResult evaluate(long number, Verdict verdict, Catalog catalog, Evidence evidence)
+            throws IOException, InterruptedException {
         Read r = read(number, verdict);
-        ApprovalResult result = new Castle().approvals(verdict, r.approvals(), catalog);
+        ApprovalResult result = new Castle().approvals(verdict, r.approvals(), catalog, evidence);
         if (r.stale().isEmpty()) {
             return result;
         }

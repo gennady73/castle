@@ -37,8 +37,9 @@ what keeps "clean in the editor" equal to "clean in CI".
 | `castle-catalog` | `CatalogSource` interface and sources: Strimzi topics in Git, `teams.yaml`, GitLab groups, GitHub teams, schema registry, break-glass overrides. Does network and file I/O | castle-core |
 | `castle-discover` | `ClusterView` over the Kafka Admin API, `RegistryView` over the registry's REST API, and the draft model generator for `castle discover` (ADR 0009). Read-only towards the cluster | castle-core, kafka-clients |
 | `castle-generate` | `Generator` interface, the Strimzi target (`KafkaTopic`, `KafkaUser`, ADR 0010) and the schema registry target (ADR 0012). Writes files only | castle-core, SnakeYAML Engine |
+| `castle-trial` | The trial-run harness (ADR 0017): runs a `TrialPlan` against the trial tier with the Kafka Java client and returns `Measurements`. Synthetic data only | castle-core, kafka-clients |
 | `castle-forge` | Forge adapters. GitLab: REST v4 client, approval gate, note upsert, scheduled sweep (ADR 0011). GitHub: REST client, approval gate on reviews, comment upsert | castle-core |
-| `castle-cli` | `castle check`, `approvals`, `diagram`, `topology`, `complete`, `hash`, `catalog build`, `discover`, `generate`, `gitlab gate`, `gitlab note`, `gitlab sweep`, `github gate`, `github note`. All file I/O for the core lives here | castle-core, castle-catalog, castle-discover, castle-generate, castle-forge, picocli |
+| `castle-cli` | `castle check`, `approvals`, `diagram`, `topology`, `complete`, `hash`, `catalog build`, `discover`, `generate`, `gitlab gate`, `gitlab note`, `gitlab sweep`, `github gate`, `github note`, `trial plan`, `trial run`, `trial evidence`. All file I/O for the core lives here | castle-core, castle-catalog, castle-discover, castle-generate, castle-trial, castle-forge, picocli |
 
 Planned, not started: `castle serve` (a thin HTTP wrapper for the web editor spike).
 
@@ -52,6 +53,9 @@ Planned, not started: `castle serve` (a thin HTTP wrapper for the web editor spi
 | `approvals(verdict, approvals, catalog)` | `ApprovalResult`: MERGEABLE, WAITING or BLOCKED, per requirement who satisfied it | Forge adapters |
 | `complete(modelText, line, column, profile, catalog)` | Completion items | Editor |
 | `diagram(modelText, baseText, view, catalog)` | Mermaid text, with additions and removals marked when a base is given | MR comment, editor preview |
+| `trialPlan(modelText, profile)` | `TrialPlan`: producers at rate x peak factor, consumers, thresholds, negative tests | `castle trial plan` |
+| `evidence(plan, measurements)` | `Evidence`: pass or fail per check, tied to the model hash | `castle trial evidence` |
+| `approvals(verdict, approvals, catalog, evidence)` | As `approvals`, and waits for passing trial evidence when the verdict has `trial-run` | Forge adapters |
 | `hash(modelText)` | `sha256:` of the canonical model | Evidence, stale-approval detection |
 
 ## Data flow in phase 1

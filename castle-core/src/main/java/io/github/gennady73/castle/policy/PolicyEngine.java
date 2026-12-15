@@ -61,6 +61,9 @@ public final class PolicyEngine {
                 results.add(result(control, read.findings(), null));
                 continue;
             }
+            if (control.id().equals(TRIAL_RUN) && !profile.trial().required()) {
+                continue; // opt-in while phase 3 rolls out: the profile's trial.required turns it on
+            }
             if (control.runsAtApproval()) {
                 results.add(new Verdict.ControlResult(control.id(), control.intent(), control.level(), control.by(),
                         Verdict.Status.AT_APPROVAL, List.of(), null));
@@ -106,6 +109,9 @@ public final class PolicyEngine {
         out.addAll(fromChecks);
         return List.copyOf(out);
     }
+
+    /** The control that makes approvals wait for passing trial evidence. */
+    public static final String TRIAL_RUN = "trial-run";
 
     /** Evidence value of a machine check that had nothing to check: the control is NOT_APPLICABLE. */
     private static final String SKIPPED = "\u0000not-applicable";
