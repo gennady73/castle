@@ -639,4 +639,79 @@ class PolicyEngineTest {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> withLimits("", "  defaults:\n    rates: { messagesPerSecond: 10 }\n"));
     }
+
+    // ------------------------------------------------------------- readers-approve-removal
+
+    private static io.github.gennady73.castle.model.CastleModel model(String text) {
+        return io.github.gennady73.castle.model.AsyncApiReader.read(
+                io.github.gennady73.castle.model.YamlLoader.load(text)).model();
+    }
+
+    /** Orders without its order-created topic: the channel is replaced by order-cancelled. */
+    private static String ordersWithoutOrderCreated() {
+        return Fixtures.orders().replace("orderCreated", "orderCancelled")
+                .replace("orders.order-created.v1", "orders.order-cancelled.v1");
+    }
+
+    private Verdict checkRemoval(String model, Profile p, Catalog c, java.util.List<String> others) {
+        return castle.check("model.yaml", model, p, c, new io.github.gennady73.castle.policy.CheckSources(null, null,
+                model(Fixtures.orders()), others.stream().map(PolicyEngineTest::model).toList()));
+    }
+
+    @Test
+    void removingATopicAnotherTeamReadsNeedsThatTeam() {
+        Verdict v = checkRemoval(ordersWithoutOrderCreated(), profile, catalog, java.util.List.of(Fixtures.warehouse()));
+        assertEquals(Verdict.Outcome.NEEDS_APPROVAL, v.verdict());
+        Verdict.RequiredApproval a = v.requiredApprovals().stream()
+                .filter(r -> r.control().equals("readers-approve-removal")).findFirst().orElseThrow();
+        assertEquals("team-warehouse", a.team());
+        assertTrue(a.reason().contains("orders.order-created.v1") && a.reason().contains("warehouse-service"), a.reason());
+    }
+
+    @Test
+    void removalAppliesInDevToo() {
+        String dev = ordersWithoutOrderCreated().replace("x-castle-environment: prod", "x-castle-environment: dev");
+        Verdict v = checkRemoval(dev, profile, catalog, java.util.List.of(Fixtures.warehouse()));
+        assertEquals(1, v.level());
+        assertEquals(Verdict.Outcome.NEEDS_APPROVAL, v.verdict());
+        assertEquals("team-warehouse", v.requiredApprovals().get(0).team());
+    }
+
+    @Test
+    void removingATopicNobodyReadsOnlyLeavesANotice() {
+        Verdict v = checkRemoval(ordersWithoutOrderCreated(), profile, catalog, java.util.List.of());
+        assertEquals(Verdict.Status.NOT_APPLICABLE, control(v, "readers-approve-removal").orElseThrow().status());
+        assertTrue(v.notices().stream().anyMatch(n -> n.contains("removes topic 'orders.order-created.v1'")), v.notices().toString());
+    }
+
+    @Test
+    void keepingTheTopicNeedsNoRemovalApproval() {
+        Verdict v = checkRemoval(Fixtures.orders(), profile, catalog, java.util.List.of(Fixtures.warehouse()));
+        assertEquals(Verdict.Status.NOT_APPLICABLE, control(v, "readers-approve-removal").orElseThrow().status());
+        assertEquals(Verdict.Outcome.PASS, v.verdict());
+    }
+
+    @Test
+    void withoutABaseRemovalsAreNotChecked() {
+        Verdict v = check(ordersWithoutOrderCreated());
+        assertEquals(Verdict.Status.NOT_APPLICABLE, control(v, "readers-approve-removal").orElseThrow().status());
+    }
+
+    @Test
+    void aReadingTeamWithoutMembersIsHandedToThePlatformRole() {
+        Catalog empty = Catalog.fromJson(Fixtures.read("catalog.json")
+                .replaceAll("\"wen\"\\s*,\\s*\"will\"", ""));
+        Profile withPlatform = Profile.fromYaml(Fixtures.read("profile.yaml")
+                .replace("    human:security: team:security-reviewers",
+                        "    human:security: team:security-reviewers\n    human:platform: team:platform-team"));
+        Verdict v = checkRemoval(ordersWithoutOrderCreated(), withPlatform, empty, java.util.List.of(Fixtures.warehouse()));
+        Verdict.RequiredApproval a = v.requiredApprovals().stream()
+                .filter(r -> r.control().equals("readers-approve-removal")).findFirst().orElseThrow();
+        assertEquals("platform-team", a.team());
+        assertTrue(a.reason().contains("can't approve"), a.reason());
+
+        Verdict noRole = checkRemoval(ordersWithoutOrderCreated(), profile, empty, java.util.List.of(Fixtures.warehouse()));
+        assertTrue(noRole.requiredApprovals().stream().anyMatch(r -> r.team().equals("human:platform")
+                && r.reason().contains("nobody can approve yet")));
+    }
 }

@@ -47,7 +47,14 @@ set `asyncapi-validate: "false"` to skip it.
 
 Set `generated-dir` (for example `gitops/prod`) and `generate-targets` (for example
 `strimzi registry`) to fail the check when the generated files the pull request carries are out
-of date (ADR 0013).
+of date (ADR 0013), or when a file the model generated on the base commit is left behind after
+the model stopped generating it.
+
+A topic the pull request removes while another service still reads it needs that reading
+team's approval (`readers-approve-removal`). The action reads the model and the models under
+`reader-models` (default: the model's own directory) on the pull request's base commit, and the
+pull request's own models. A reading team that can't approve goes to the profile's
+`human:platform` role.
 
 ## What decides
 

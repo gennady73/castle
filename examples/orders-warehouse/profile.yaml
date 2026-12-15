@@ -38,6 +38,7 @@ profile:
   roles:
     human:data-owner: owner-team          # the team that owns the topic in question
     human:security: team:security-reviewers
+    # human:platform: team:platform-team  # approves for a reading team that can't (readers-approve-removal)
   generators:
     strimzi:
       cluster: my-cluster                  # strimzi.io/cluster label

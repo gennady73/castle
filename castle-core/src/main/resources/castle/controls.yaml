@@ -107,6 +107,13 @@ controls:
     when: request
     description: Reading or writing another team's topic needs that team's approval.
 
+  - id: readers-approve-removal
+    intent: access-control
+    level: 0
+    by: human:reading-team
+    when: request
+    description: Removing a topic that another service still reads needs that reading team's approval; a team that can't approve is handed to the human:platform role.
+
   - id: least-privilege-acls
     intent: access-control
     level: 3

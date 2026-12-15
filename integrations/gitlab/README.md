@@ -75,6 +75,21 @@ the API and decides with its own rules.
 Set `CASTLE_GENERATED_DIR` (for example `gitops/prod`) and `CASTLE_GENERATE_TARGETS` (for
 example `strimzi registry`) and the `castle-generated` job fails when the files the merge
 request carries under `<dir>/<target>` differ from what `castle generate` produces (ADR 0013).
+It also fails when a file the model generated on the merge request's base commit is still there
+although the model no longer generates it, such as the `KafkaTopic` of a removed channel. Delete
+that file in the same merge request, or the topic stays on the cluster. The job reads the base
+version through the API with `CASTLE_GITLAB_TOKEN`, and fails when it can't.
+
+## Removing a topic other teams read
+
+`castle-check` reads the model and every model under `CASTLE_READER_MODELS` (default: the
+model's own directory) as they are on the merge request's base commit, plus the models in the
+merge request itself. When the change removes a topic another service still reads,
+`readers-approve-removal` asks for one approval from each reading team, at every level, through
+the same `castle-approvals` gate as any other approval. A reading team with no members, or one
+missing from the catalog, is handed to the team behind `human:platform` in the profile's
+`roles`; set it, for example `human:platform: team:platform-team`, or such a removal can't be
+approved. If the base can't be read, the report says removals were not checked.
 
 ## Keeping the catalog current
 

@@ -181,6 +181,62 @@ class CastleCliTest {
     }
 
     @Test
+    void generateCheckFindsFilesLeftBehindByARemovedTopic(@TempDir Path tmp) throws Exception {
+        Path dir = tmp.resolve("gitops");
+        run("generate", ex("orders-service.asyncapi.yaml"), "--profile", ex("profile.yaml"),
+                "--catalog", ex("catalog.json"), "--out", dir.toString());
+        // The topic moves to a new name; the old KafkaTopic file stays in Git.
+        Path now = tmp.resolve("orders-service.asyncapi.yaml");
+        Files.writeString(now, Files.readString(Path.of(ex("orders-service.asyncapi.yaml")))
+                .replace("orderCreated", "orderCancelled").replace("orders.order-created.v1", "orders.order-cancelled.v1"));
+        copySchemas(tmp);
+        run("generate", now.toString(), "--profile", ex("profile.yaml"), "--catalog", ex("catalog.json"),
+                "--out", dir.toString());
+        out.getBuffer().setLength(0);
+        assertEquals(CastleCli.EXIT_PASS, run("generate", now.toString(), "--profile", ex("profile.yaml"),
+                "--catalog", ex("catalog.json"), "--out", dir.toString(), "--check"), out.toString());
+
+        out.getBuffer().setLength(0);
+        assertEquals(CastleCli.EXIT_FAIL, run("generate", now.toString(), "--profile", ex("profile.yaml"),
+                "--catalog", ex("catalog.json"), "--out", dir.toString(), "--check",
+                "--base", ex("orders-service.asyncapi.yaml")));
+        assertTrue(out.toString().contains("left behind: ") && out.toString().contains("orders.order-created.v1.yaml"),
+                out.toString());
+
+        Files.delete(dir.resolve("topics/orders.order-created.v1.yaml"));
+        out.getBuffer().setLength(0);
+        assertEquals(CastleCli.EXIT_PASS, run("generate", now.toString(), "--profile", ex("profile.yaml"),
+                "--catalog", ex("catalog.json"), "--out", dir.toString(), "--check",
+                "--base", ex("orders-service.asyncapi.yaml")), out.toString());
+        // A new model has no base file: nothing to compare.
+        assertEquals(CastleCli.EXIT_PASS, run("generate", now.toString(), "--profile", ex("profile.yaml"),
+                "--catalog", ex("catalog.json"), "--out", dir.toString(), "--check",
+                "--base", tmp.resolve("missing.yaml").toString()));
+    }
+
+    private static void copySchemas(Path tmp) throws IOException {
+        Files.createDirectories(tmp.resolve("schemas"));
+        try (var files = Files.list(Path.of(ex("schemas")))) {
+            for (Path f : files.toList()) {
+                Files.copy(f, tmp.resolve("schemas").resolve(f.getFileName()));
+            }
+        }
+    }
+
+    @Test
+    void checkWithBaseAndReadersAsksTheReadingTeam(@TempDir Path tmp) throws Exception {
+        Path now = tmp.resolve("orders-service.asyncapi.yaml");
+        Files.writeString(now, Files.readString(Path.of(ex("orders-service.asyncapi.yaml")))
+                .replace("orderCreated", "orderCancelled").replace("orders.order-created.v1", "orders.order-cancelled.v1"));
+        copySchemas(tmp);
+        out.getBuffer().setLength(0);
+        assertEquals(3, run("check", now.toString(), "--profile", ex("profile.yaml"), "--catalog", ex("catalog.json"),
+                "--offline", "--base", ex("orders-service.asyncapi.yaml"), "--readers", ex("")));
+        assertTrue(out.toString().contains("readers-approve-removal") && out.toString().contains("team-warehouse"),
+                out.toString());
+    }
+
+    @Test
     void gitlabGateReadsApprovalsAndPostsANote(@TempDir Path tmp) throws Exception {
         Path verdict = tmp.resolve("verdict.json");
         run("check", ex("warehouse-service.asyncapi.yaml"), "--profile", ex("profile.yaml"),
