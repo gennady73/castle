@@ -33,6 +33,15 @@ Brokers get 2 CPUs each: with 1 CPU on the shared sandbox, a 600 msg/s producer 
 What CI needs: a service account that may create namespaces with the `castle.io/trial` label and
 Strimzi resources in them, and a Strimzi operator that watches all namespaces (or the trial ones).
 
+With OLM and an OperatorGroup that lists namespaces, the operator stops working for every namespace
+it watches while a listed namespace does not exist: on the sandbox it crash-looped for 4.5 minutes,
+and nothing reconciled the shared cluster meanwhile. Create the trial namespace before adding it to
+the OperatorGroup, and remove it from the list before deleting the namespace. Better, give trials an
+operator that watches all namespaces, so no trial changes the shared operator.
+
+On Windows with Git Bash, don't set `MSYS_NO_PATHCONV=1` for `up`: Java then resolves the
+temporary folder differently from the script and the generated files land elsewhere.
+
 ## GitLab job
 
 ```yaml
