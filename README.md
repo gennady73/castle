@@ -57,6 +57,7 @@ simple design -> evaluation (trial run) -> solution -> deploy
 - [Architecture](docs/architecture.md) and [decision records](docs/adr/).
 - [Phase 1 scenario](docs/scenarios/phase-1.md).
 - [Running Castle in CI](docs/running-in-ci.md).
+- [Reference](docs/reference/README.md): CLI, configuration files, data formats, CI variables and the JSON Schemas for each.
 - Concepts
   - [Governance ladder](docs/concepts/governance-ladder.md): the seven intents, levels 0 to 5, and the algorithm.
   - [Model](docs/concepts/model.md): AsyncAPI plus Castle extensions as the source of truth.

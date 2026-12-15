@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/gennady73/castle/schema/castle-teams.schema.json",
+  "title": "Castle teams",
+  "description": "teams.yaml in the platform project: the catalog's teams, their topic prefixes and the forge group whose members approve for them (ADR 0009). Stability: provisional within 0.x.",
+  "type": "object",
+  "required": ["teams"],
+  "additionalProperties": false,
+  "properties": {
+    "teams": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "description": "Team id, used in x-castle-owner and roles (team:<id>)." },
+          "name": { "type": "string", "description": "Display name." },
+          "prefixes": { "type": "array", "items": { "type": "string" }, "description": "Topic name prefixes the team owns, such as orders." },
+          "group": { "type": "string", "description": "GitLab group path or GitHub team slug whose members are read by the members source." },
+          "members": { "type": "array", "items": { "type": "string" }, "description": "Static forge logins, added to those read from the group." }
+        }
+      }
+    }
+  }
+}

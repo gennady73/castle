@@ -1,0 +1,80 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/gennady73/castle/schema/castle-verdict.schema.json",
+  "title": "Castle verdict",
+  "description": "Output of castle check --out (and of the core's check function): the request check's result. The same JSON is posted by CI and read by editors for markers. Exit codes of castle check: 0 PASS, 1 FAIL, 2 bad input, 3 NEEDS_APPROVAL. Stability: stable within 0.x only; fields may be added.",
+  "type": "object",
+  "required": ["castleVersion", "model", "modelHash", "verdict", "level", "levelReasons", "controls", "requiredApprovals", "notices"],
+  "additionalProperties": false,
+  "definitions": {
+    "hash": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$" },
+    "range": {
+      "type": ["object", "null"],
+      "description": "1-based lines and columns in the model source. Objects point at their key, scalars at their value.",
+      "required": ["startLine", "startColumn", "endLine", "endColumn"],
+      "additionalProperties": false,
+      "properties": {
+        "startLine": { "type": "integer", "minimum": 1 },
+        "startColumn": { "type": "integer", "minimum": 1 },
+        "endLine": { "type": "integer", "minimum": 1 },
+        "endColumn": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["message"],
+      "additionalProperties": false,
+      "properties": {
+        "message": { "type": "string" },
+        "pointer": { "type": ["string", "null"], "description": "JSON pointer into the model, such as /channels/stockReserved." },
+        "range": { "$ref": "#/definitions/range" }
+      }
+    }
+  },
+  "properties": {
+    "castleVersion": { "type": "string" },
+    "model": { "type": ["string", "null"], "description": "Model name, usually its file name." },
+    "modelHash": { "$ref": "#/definitions/hash", "description": "sha256 of the canonical model. Approvals are tied to it." },
+    "catalogHash": { "$ref": "#/definitions/hash", "description": "Which catalog the verdict was made with." },
+    "profileHash": { "$ref": "#/definitions/hash", "description": "Which rules the verdict was made under (ADR 0014)." },
+    "verdict": { "enum": ["PASS", "FAIL", "NEEDS_APPROVAL"] },
+    "level": { "type": "integer", "minimum": 0, "maximum": 5 },
+    "levelReasons": { "type": "array", "items": { "type": "string" } },
+    "controls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "intent", "level", "by", "status", "findings"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "description": "Control id from the control catalogue, such as capacity-limits." },
+          "intent": { "type": "string", "description": "One of the seven governance intents." },
+          "level": { "type": "integer", "minimum": 0, "maximum": 5, "description": "Lowest level that needs this control." },
+          "by": { "type": "string", "description": "machine, or a human role such as human:data-owner." },
+          "status": {
+            "enum": ["PASS", "FAIL", "NEEDS_APPROVAL", "NOT_APPLICABLE", "AT_APPROVAL"],
+            "description": "NOT_APPLICABLE: applies but has nothing to check. AT_APPROVAL: enforced when approvals are evaluated."
+          },
+          "findings": { "type": "array", "items": { "$ref": "#/definitions/finding" } },
+          "evidence": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "requiredApprovals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["control", "team"],
+        "additionalProperties": false,
+        "properties": {
+          "control": { "type": "string" },
+          "role": { "type": ["string", "null"] },
+          "team": { "type": ["string", "null"], "description": "Catalog team whose members can give it." },
+          "reason": { "type": ["string", "null"] },
+          "pointer": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "notices": { "type": "array", "items": { "type": "string" }, "description": "For example a warning that the rules came from the merge request, or an active break-glass override." }
+  }
+}

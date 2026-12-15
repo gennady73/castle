@@ -37,6 +37,7 @@
     <picocli.version>4.7.6</picocli.version>
     <junit.version>5.11.3</junit.version>
     <kafka.version>4.1.1</kafka.version>
+    <json-schema-validator.version>1.5.9</json-schema-validator.version>
   </properties>
 
   <dependencyManagement>
@@ -99,6 +100,13 @@
         <scope>test</scope>
       </dependency>
       <dependency>
+        <!-- Tests only: checks examples and CLI output against the schemas in schema/. -->
+        <groupId>com.networknt</groupId>
+        <artifactId>json-schema-validator</artifactId>
+        <version>${json-schema-validator.version}</version>
+        <scope>test</scope>
+      </dependency>
+      <dependency>
         <groupId>io.github.gennady73.castle</groupId>
         <artifactId>castle-core</artifactId>
         <version>${project.version}</version>
@@ -147,6 +155,11 @@
           <groupId>org.apache.maven.plugins</groupId>
           <artifactId>maven-shade-plugin</artifactId>
           <version>3.6.0</version>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-javadoc-plugin</artifactId>
+          <version>3.12.0</version>
         </plugin>
       </plugins>
     </pluginManagement>

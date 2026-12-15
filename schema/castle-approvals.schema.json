@@ -1,0 +1,13 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/gennady73/castle/schema/castle-approvals.schema.json",
+  "title": "Castle approvals",
+  "description": "Input of castle approvals: who asked and who approved, as a forge adapter reads it from a merge request. The requester never counts. Castle ignores unknown fields. Stability: provisional within 0.x.",
+  "type": "object",
+  "required": ["requester"],
+  "properties": {
+    "requester": { "type": "string", "description": "Forge login of the merge request author." },
+    "modelHash": { "type": ["string", "null"], "pattern": "^sha256:", "description": "The hash the approvals were given for. When it differs from the verdict's modelHash, the approvals are stale." },
+    "approvers": { "type": ["array", "null"], "items": { "type": "string" } }
+  }
+}

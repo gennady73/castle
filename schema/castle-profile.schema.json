@@ -1,0 +1,636 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/gennady73/castle/schema/castle-profile.schema.json",
+  "title": "Castle profile",
+  "description": "profile.yaml: the organization's plug-in. Default governance level, rules that raise it, capacity limits, naming, roles, and the settings of generators, topology publishers and the Jira request mirror. Lives in the platform project (ADR 0014). Stability: provisional within 0.x.",
+  "$comment": "Castle accepts the settings at the top level or nested under 'profile:'. Unknown keys are ignored by Castle; this schema rejects them so editors catch typos.",
+  "anyOf": [
+    {
+      "type": "object",
+      "required": [
+        "profile"
+      ],
+      "properties": {
+        "profile": {
+          "$ref": "#/definitions/body"
+        }
+      },
+      "additionalProperties": false
+    },
+    {
+      "$ref": "#/definitions/body"
+    }
+  ],
+  "definitions": {
+    "level": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 5
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "$ref": "#/definitions/level",
+          "description": "Governance level every model starts from. A model can raise its level but never lower it. Default 1."
+        },
+        "raise_if": {
+          "description": "Rules that raise the level. Level = max(default, the model's requested level, every matching rule).",
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "when",
+                  "level"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "when": {
+                    "type": "object",
+                    "description": "Conditions that must all match. An empty 'when' never matches.",
+                    "minProperties": 1,
+                    "additionalProperties": false,
+                    "properties": {
+                      "environment": {
+                        "type": "string",
+                        "description": "Matches info.x-castle-environment."
+                      },
+                      "env": {
+                        "type": "string",
+                        "description": "Same as environment."
+                      },
+                      "classification": {
+                        "type": "string",
+                        "description": "Matches when any topic the model owns has this classification."
+                      },
+                      "owner": {
+                        "type": "string",
+                        "description": "Matches info.x-castle-owner."
+                      }
+                    }
+                  },
+                  "level": {
+                    "$ref": "#/definitions/level",
+                    "description": "Level the model is raised to when the rule matches."
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "description": "Shorthand from the design docs: { env=prod: 3, classification=sensitive: 4 }.",
+              "propertyNames": {
+                "pattern": "^(env|environment|classification|owner)=.+$"
+              },
+              "additionalProperties": {
+                "$ref": "#/definitions/level"
+              }
+            }
+          ]
+        },
+        "limits": {
+          "$ref": "#/definitions/limits"
+        },
+        "classifications": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Allowed data classifications. Default [public, internal, sensitive, secret]."
+        },
+        "securityReviewClassifications": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Classifications that need the security role's approval. Default [sensitive, secret]."
+        },
+        "environments": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Allowed target environments. Default [dev, test, prod]."
+        },
+        "roles": {
+          "type": "object",
+          "description": "Who stands behind each human role: 'owner-team' (the team owning the topic in question) or 'team:<catalog team id>'.",
+          "propertyNames": {
+            "pattern": "^human:[a-z0-9-]+$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^(owner-team|team:.+)$"
+          },
+          "examples": [
+            {
+              "human:data-owner": "owner-team",
+              "human:security": "team:security-reviewers"
+            }
+          ]
+        },
+        "naming": {
+          "$ref": "#/definitions/naming"
+        },
+        "registry": {
+          "type": "object",
+          "description": "The schema registry CI may read for the schema-compatible control. Not the same as generators.registry.url.",
+          "additionalProperties": false,
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "Confluent-compatible API root, for example .../apis/ccompat/v7."
+            }
+          }
+        },
+        "defaults": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "rates": {
+              "type": "object",
+              "description": "Rates assumed below level 3 for operations that declare none. From level 3 rates must be declared.",
+              "required": [
+                "messagesPerSecond",
+                "avgMessageBytes"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "messagesPerSecond": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Assumed messages per second."
+                },
+                "avgMessageBytes": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Assumed average message size."
+                },
+                "peakFactor": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Default 1."
+                }
+              }
+            }
+          },
+          "description": "Assumed values for what a model leaves out."
+        },
+        "recertify": {
+          "type": "object",
+          "description": "How often data owners confirm access (access-recertified).",
+          "additionalProperties": false,
+          "properties": {
+            "days": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365,
+              "description": "Default 90."
+            },
+            "byClassification": {
+              "type": "object",
+              "description": "Shorter periods per classification. Keys must be listed in classifications.",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365
+              }
+            }
+          }
+        },
+        "diagram": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "publish": {
+              "type": "array",
+              "description": "Where topology views are published (ADR 0015, 0016).",
+              "items": {
+                "$ref": "#/definitions/publishTarget"
+              }
+            }
+          }
+        },
+        "generators": {
+          "type": "object",
+          "description": "Settings of castle generate targets (ADR 0010, 0012).",
+          "additionalProperties": false,
+          "properties": {
+            "strimzi": {
+              "$ref": "#/definitions/strimzi"
+            },
+            "registry": {
+              "$ref": "#/definitions/registryGenerator"
+            }
+          }
+        },
+        "jira": {
+          "type": "object",
+          "description": "The Jira request mirror (ADR 0016).",
+          "additionalProperties": false,
+          "properties": {
+            "statuses": {
+              "type": "object",
+              "description": "Castle stage to the site's own status name.",
+              "additionalProperties": false,
+              "properties": {
+                "requested": {
+                  "type": "string",
+                  "default": "To Do"
+                },
+                "in-progress": {
+                  "type": "string",
+                  "default": "In Progress"
+                },
+                "awaiting-approval": {
+                  "type": "string",
+                  "default": "In Review"
+                },
+                "done": {
+                  "type": "string",
+                  "default": "Done"
+                },
+                "rejected": {
+                  "type": "string",
+                  "default": "Done"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "limits": {
+      "type": "object",
+      "description": "Limits for new topics. Each is optional; a missing limit means none.",
+      "additionalProperties": false,
+      "properties": {
+        "maxPartitions": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Most partitions a new topic may have."
+        },
+        "maxRetentionMs": {
+          "type": "integer",
+          "minimum": -1,
+          "description": "Longest retention.ms, in milliseconds."
+        },
+        "maxReplicas": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Most replicas."
+        },
+        "minReplicas": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Replication floor. min.insync.replicas must also stay below the replica count."
+        },
+        "maxRetentionBytes": {
+          "$ref": "#/definitions/bytes",
+          "description": "Largest retention.bytes per partition."
+        },
+        "maxMessageBytes": {
+          "$ref": "#/definitions/bytes",
+          "description": "Largest max.message.bytes."
+        },
+        "maxBytesPerSecond": {
+          "$ref": "#/definitions/bytes",
+          "description": "Peak write load per topic: sum of messagesPerSecond x avgMessageBytes x peakFactor over send operations."
+        },
+        "teamMaxBytesPerSecond": {
+          "$ref": "#/definitions/bytes",
+          "description": "Peak write load per team over all its topics."
+        },
+        "teamBudgets": {
+          "type": "object",
+          "description": "Per-team override of teamMaxBytesPerSecond, by catalog team id.",
+          "additionalProperties": {
+            "$ref": "#/definitions/bytes"
+          }
+        },
+        "byClassification": {
+          "type": "object",
+          "description": "Tighter limits per classification; the tighter value wins. Keys must be listed in classifications.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "maxPartitions": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Most partitions a new topic may have."
+              },
+              "maxRetentionMs": {
+                "type": "integer",
+                "minimum": -1,
+                "description": "Longest retention.ms, in milliseconds."
+              },
+              "maxReplicas": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Most replicas."
+              },
+              "minReplicas": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Replication floor; the higher value wins."
+              },
+              "maxRetentionBytes": {
+                "$ref": "#/definitions/bytes",
+                "description": "Largest retention.bytes per partition."
+              },
+              "maxMessageBytes": {
+                "$ref": "#/definitions/bytes",
+                "description": "Largest max.message.bytes."
+              },
+              "maxBytesPerSecond": {
+                "$ref": "#/definitions/bytes",
+                "description": "Peak write load per topic."
+              }
+            }
+          }
+        }
+      }
+    },
+    "templates": {
+      "description": "One naming template or a list; a name passes when it matches any. Placeholders: {prefix}, {name}, {version}, {principal}; * matches anything.",
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      ]
+    },
+    "naming": {
+      "type": "object",
+      "description": "Naming templates (docs/concepts/naming.md).",
+      "additionalProperties": false,
+      "properties": {
+        "topic": {
+          "$ref": "#/definitions/templates"
+        },
+        "group": {
+          "$ref": "#/definitions/templates"
+        },
+        "teams": {
+          "type": "object",
+          "description": "A team that keeps its own convention, by catalog team id.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "topic": {
+                "$ref": "#/definitions/templates"
+              },
+              "group": {
+                "$ref": "#/definitions/templates"
+              }
+            }
+          }
+        }
+      }
+    },
+    "publishTarget": {
+      "type": "object",
+      "required": [
+        "to",
+        "scope"
+      ],
+      "properties": {
+        "to": {
+          "type": "string",
+          "description": "Publisher name.",
+          "examples": [
+            "mr-note",
+            "file",
+            "confluence"
+          ]
+        },
+        "scope": {
+          "enum": [
+            "change",
+            "catalog"
+          ],
+          "description": "change: one merge request against its base. catalog: every model."
+        },
+        "format": {
+          "type": "string",
+          "description": "Renderer. Default mermaid.",
+          "examples": [
+            "mermaid",
+            "json"
+          ]
+        },
+        "view": {
+          "enum": [
+            "simple",
+            "decisions",
+            "SIMPLE",
+            "DECISIONS"
+          ],
+          "description": "Default simple."
+        },
+        "path": {
+          "type": "string",
+          "description": "file: where to write."
+        },
+        "markdown": {
+          "type": "boolean",
+          "description": "file: wrap the output in a fenced block."
+        },
+        "forge": {
+          "enum": [
+            "gitlab",
+            "github"
+          ],
+          "description": "mr-note: which forge. Detected from CI variables when unset."
+        },
+        "name": {
+          "type": "string",
+          "description": "mr-note: marker name, so later runs update the same note. Default topology."
+        },
+        "token-env": {
+          "type": "string",
+          "description": "mr-note: environment variable holding the token. Default CASTLE_GITLAB_TOKEN or GITHUB_TOKEN."
+        },
+        "pr": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "description": "mr-note on GitHub: the pull request number."
+        },
+        "space": {
+          "type": "string",
+          "description": "confluence: space key."
+        },
+        "page": {
+          "type": "string",
+          "description": "confluence: page title."
+        },
+        "parent": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "description": "confluence: parent page id."
+        },
+        "url": {
+          "type": "string",
+          "description": "confluence: site URL. Default CASTLE_CONFLUENCE_URL."
+        },
+        "image-command": {
+          "type": "string",
+          "description": "confluence: command that renders {in} to {out}, such as mmdc -i {in} -o {out}. Runs without Castle's or CI's secrets."
+        },
+        "image-format": {
+          "enum": [
+            "svg",
+            "png"
+          ],
+          "description": "confluence: default svg."
+        },
+        "image-width": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "confluence: image width in pixels."
+        }
+      },
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean"
+        ],
+        "description": "Further settings for a publisher added through ServiceLoader."
+      }
+    },
+    "strimzi": {
+      "type": "object",
+      "description": "KafkaTopic and KafkaUser generator.",
+      "required": [
+        "cluster"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "cluster": {
+          "type": "string",
+          "description": "strimzi.io/cluster label."
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "apiVersion": {
+          "type": "string",
+          "description": "Strimzi API version of the generated resources."
+        },
+        "authentication": {
+          "type": "string",
+          "description": "KafkaUser authentication type. Default tls.",
+          "examples": [
+            "tls",
+            "scram-sha-512",
+            "tls-external"
+          ]
+        },
+        "defaults": {
+          "type": "object",
+          "description": "Used when the model sets none.",
+          "additionalProperties": false,
+          "properties": {
+            "partitions": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "replicas": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "ownerLabel": {
+          "type": "string",
+          "description": "Default castle.io/owner."
+        },
+        "classificationLabel": {
+          "type": "string",
+          "description": "Default castle.io/classification."
+        },
+        "quotas": {
+          "description": "KafkaUser quotas from declared rates. Off unless set; true means every environment.",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "environments": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "headroom": {
+                  "type": "number",
+                  "minimum": 1,
+                  "description": "Default 1.5."
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "registryGenerator": {
+      "type": "object",
+      "description": "Schema registration Job (ADR 0012).",
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "Confluent-compatible API root the in-cluster Job uses."
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string",
+          "description": "Image of the registration Job. Mirror it for air-gapped sites."
+        },
+        "authSecret": {
+          "type": "string",
+          "description": "Secret with username and password keys."
+        },
+        "argocdHook": {
+          "type": "boolean",
+          "description": "Run as an Argo CD Sync hook. Default true."
+        },
+        "runAsUser": {
+          "type": "integer",
+          "description": "For plain Kubernetes with Pod Security restricted; leave out on OpenShift."
+        }
+      }
+    }
+  }
+}

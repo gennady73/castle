@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../../schema/castle-break-glass.schema.json
 # Break-glass: emergency manual changes to the generated catalog. Experts only.
 # To use it, copy to catalog-break-glass.yaml, fill in every field, and get it reviewed by the
 # platform owners (protect the file with CODEOWNERS). Every verdict shows a notice while an

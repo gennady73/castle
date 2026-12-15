@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../../schema/castle-teams.schema.json
 # Teams, their topic prefixes and the forge group whose members can approve for them.
 # Static members are used here because the example has no forge to ask.
 teams:

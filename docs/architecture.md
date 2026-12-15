@@ -78,6 +78,8 @@ developer edits model (IDE: field completion from schema/castle-model.schema.jso
 
 ## Formats
 
+Field-level reference and JSON Schemas for each format: [reference](reference/README.md).
+
 | File | Format | Status |
 |---|---|---|
 | Model | AsyncAPI 3.0 + `x-castle-*` | AsyncAPI version is provisional (open question 2) |
