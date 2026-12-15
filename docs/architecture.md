@@ -72,6 +72,7 @@ developer edits model (IDE: field completion from schema/castle-model.schema.jso
 
 - **Level** = max(profile default, level requested in the model, every `raise_if` rule that matches). A model can raise its level but never lower it.
 - **Owned vs referenced topics.** A channel whose address is an existing catalog topic of another team is a reference. Capacity, naming, purpose and classification controls apply only to topics the model owns. Referencing another team's topic triggers `owner-approves-access` from level 3.
+- **Removing a topic others read needs them.** When the caller passes the base model and the other services' models (`castle check --base --readers`), a topic the model no longer writes but another service still reads triggers `readers-approve-removal` at every level: one approval from each reading team. A reading team that can't approve (no owner, missing from the catalog, no members) is handed to the profile's `human:platform` role. Approvals name teams, never people, and the gate reads team members from the catalog when it runs, so someone who moved teams or left stops counting once the team list is updated.
 - **Requester never counts** as an approver, at any level. From level 4, `not-self-approved` also requires at least one independent approval.
 - **Approvals are tied to the model hash.** If the model changes, earlier approvals are stale.
 - **Findings carry source ranges.** Objects point at their key line, scalars at their value. Editors can show them as markers without extra work.

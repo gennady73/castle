@@ -190,6 +190,11 @@ final class TopologyCommand implements Callable<Integer> {
 
     /** Reads every model file, expanding directories, in a stable order. */
     static List<String> read(List<Path> paths) {
+        return files(paths).stream().map(Inputs::read).toList();
+    }
+
+    /** Model files, expanding directories to their *.asyncapi.yaml and *.asyncapi.yml files, in a stable order. */
+    static List<Path> files(List<Path> paths) {
         List<Path> files = new ArrayList<>();
         for (Path p : paths) {
             if (Files.isDirectory(p)) {
@@ -208,6 +213,6 @@ final class TopologyCommand implements Callable<Integer> {
                 files.add(p);
             }
         }
-        return files.stream().map(Inputs::read).toList();
+        return files;
     }
 }

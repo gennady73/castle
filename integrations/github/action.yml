@@ -55,6 +55,12 @@ inputs:
   generate-targets:
     description: Space-separated generator targets to compare.
     default: strimzi
+  reader-models:
+    description: >-
+      Directory of the services' models, read on the pull request's base commit and in its checkout,
+      to find who still reads a topic the change removes (readers-approve-removal). Empty means the
+      model's own directory.
+    default: ""
   comment:
     description: Post and update the report and approvals comments ("true" or "false").
     default: "true"
@@ -122,6 +128,36 @@ runs:
         npx --yes "$CLI" config analytics --disable > /dev/null 2>&1 || true
         # Don't add --suppressAllWarnings: in CLI 6.3.1 it also hides errors and exits 0.
         npx --yes "$CLI" validate "$CASTLE_MODEL"
+    - name: Base models
+      id: base
+      shell: bash
+      env:
+        CASTLE_MODEL: ${{ inputs.model }}
+        READERS: ${{ inputs.reader-models }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        # The model and its readers on the base commit: readers-approve-removal and left-behind
+        # generated files compare against them. Readers from both the base and the checkout count,
+        # so deleting a reader's model in the same change doesn't hide it.
+        mkdir -p castle/readers-base
+        readers="${READERS:-$(dirname "$CASTLE_MODEL")}"
+        echo "readers=$readers" >> "$GITHUB_OUTPUT"
+        status=ok
+        if [ -n "$BASE_SHA" ]; then
+          if ! out=$(gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/$CASTLE_MODEL?ref=$BASE_SHA" 2>&1); then
+            case "$out" in *"HTTP 404"*) ;; *) status=unreadable; echo "::warning::Cannot read $CASTLE_MODEL at the base commit: $out";; esac
+          else
+            printf '%s\n' "$out" > castle/base.asyncapi.yaml
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/trees/$BASE_SHA?recursive=1" \
+              --jq ".tree[] | select(.type == \"blob\") | .path | select(startswith(\"$readers/\")) | select(test(\"\\\\.asyncapi\\\\.ya?ml$\"))" 2>/dev/null \
+            | while read -r f; do
+                gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/$f?ref=$BASE_SHA" \
+                  > "castle/readers-base/$(printf '%s' "$f" | tr '/' '_')" 2>/dev/null || rm -f "castle/readers-base/$(printf '%s' "$f" | tr '/' '_')"
+              done
+        fi
+        echo "status=$status" >> "$GITHUB_OUTPUT"
     - name: Check
       id: check
       shell: bash
@@ -131,12 +167,18 @@ runs:
         CASTLE_PROFILE: ${{ steps.rules.outputs.profile }}
         CASTLE_CATALOG: ${{ steps.rules.outputs.catalog }}
         GITHUB_TOKEN: ${{ inputs.token }}
+        READERS: ${{ steps.base.outputs.readers }}
+        BASE_STATUS: ${{ steps.base.outputs.status }}
       run: |
         mkdir -p castle
         rc=0
         java -jar "$CASTLE_JAR" check "$CASTLE_MODEL" --profile "$CASTLE_PROFILE" --catalog "$CASTLE_CATALOG" \
+          --base castle/base.asyncapi.yaml --readers "castle/readers-base,$READERS" \
           --out castle/verdict.json --format markdown > castle/report.md 2> castle/error.txt || rc=$?
         cat castle/error.txt >&2
+        if [ "$BASE_STATUS" = unreadable ]; then
+          printf '\n> **Warning:** the model could not be read at the base commit, so removed topics and their readers were not checked (`readers-approve-removal`).\n' >> castle/report.md
+        fi
         if [ "$rc" != 0 ] && [ ! -s castle/report.md ]; then
           { printf '### Castle check: ERROR\n\nCastle could not check `%s` (exit %s):\n\n```\n' "$CASTLE_MODEL" "$rc"
             head -c 2000 castle/error.txt
@@ -160,11 +202,14 @@ runs:
         CASTLE_CATALOG: ${{ steps.rules.outputs.catalog }}
         DIR: ${{ inputs.generated-dir }}
         TARGETS: ${{ inputs.generate-targets }}
+        BASE_STATUS: ${{ steps.base.outputs.status }}
       run: |
         rc=0
+        # Left-behind files can't be found without the base model.
+        [ "$BASE_STATUS" = unreadable ] && rc=1
         for t in $TARGETS; do
           java -jar "$CASTLE_JAR" generate "$CASTLE_MODEL" --profile "$CASTLE_PROFILE" --catalog "$CASTLE_CATALOG" \
-            --target "$t" --out "$DIR/$t" --check || rc=1
+            --target "$t" --out "$DIR/$t" --check --base castle/base.asyncapi.yaml || rc=1
         done
         exit $rc
     - name: Approval gate

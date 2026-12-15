@@ -37,6 +37,13 @@ variables:
   # fails when they differ from what castle generate produces. Empty means skip.
   CASTLE_GENERATED_DIR: ""                 # for example gitops/prod; each target writes to <dir>/<target>
   CASTLE_GENERATE_TARGETS: strimzi
+  # castle-check and castle-generated compare the model with its version on the merge request's
+  # base commit, read through the API with CASTLE_GITLAB_TOKEN: a removed topic needs each reading
+  # team's approval (readers-approve-removal), and a generated file the model no longer produces
+  # must be deleted. Readers are the models under this directory, both on the base commit and in
+  # the merge request, so deleting a reader's model in the same change doesn't hide it. Empty
+  # means the changed model's own directory.
+  CASTLE_READER_MODELS: ""
   # castle-catalog: rebuilds the catalog and commits it when it changed (ADR 0009). Runs in the
   # project that holds catalog-sources.yaml, from a schedule or a trigger with CASTLE_CATALOG_REFRESH=true.
   CASTLE_CATALOG_SOURCES: platform/catalog-sources.yaml
@@ -78,6 +85,18 @@ variables:
         CASTLE_CATALOG=.castle-platform/catalog.json
         sed 's/^/castle: rules from /' .castle-platform/source
       fi
+    # castle_base FILE DEST: FILE as it is on the merge request's base commit. Exit 0 with DEST
+    # written, 1 when the file is new there (404), 2 when the API can't be read.
+    - |
+      castle_base() {
+        code=$(curl -sS -o "$2" -w '%{http_code}' -H "PRIVATE-TOKEN: $CASTLE_GITLAB_TOKEN" \
+          "$CI_API_V4_URL/projects/$CI_PROJECT_ID/repository/files/$(printf '%s' "$1" | sed 's|/|%2F|g')/raw?ref=$CI_MERGE_REQUEST_DIFF_BASE_SHA") || code=000
+        [ "$code" = 200 ] && return 0
+        rm -f "$2"
+        [ "$code" = 404 ] && return 1
+        echo "castle: cannot read $1 at the base commit (HTTP $code); set CASTLE_GITLAB_TOKEN" >&2
+        return 2
+      }
 
 # Fetches the profile and catalog from the platform project with the job token. Needs read access
 # for the people who run pipelines, and the service project in the platform project's job token
@@ -140,9 +159,24 @@ castle-check:
         castle gitlab note --file castle/report.md --name check || true
         exit 1
       fi
+    # The model and its readers on the base commit, for readers-approve-removal.
+    - |
+      base_rc=0; castle_base "$CASTLE_MODEL" castle/base.asyncapi.yaml || base_rc=$?
+      readers="${CASTLE_READER_MODELS:-$(dirname "$CASTLE_MODEL")}"
+      mkdir -p castle/readers-base
+      tree="$CI_API_V4_URL/projects/$CI_PROJECT_ID/repository/tree?path=$(printf '%s' "$readers" | sed 's|/|%2F|g')&ref=$CI_MERGE_REQUEST_DIFF_BASE_SHA&recursive=true&per_page=100"
+      for f in $(curl -fsS -H "PRIVATE-TOKEN: $CASTLE_GITLAB_TOKEN" "$tree" 2>/dev/null \
+                 | grep -o '"path":"[^"]*\.asyncapi\.ya\?ml"' | sed 's/^"path":"//; s/"$//'); do
+        castle_base "$f" "castle/readers-base/$(printf '%s' "$f" | tr '/' '_')" || true
+      done
     # 0 PASS and 3 NEEDS_APPROVAL pass this job; the gate job decides on approvals.
     - rc=0; castle check "$CASTLE_MODEL" --profile "$CASTLE_PROFILE" --catalog "$CASTLE_CATALOG"
+        --base castle/base.asyncapi.yaml --readers "castle/readers-base,$readers"
         --out castle/verdict.json --format markdown > castle/report.md 2> castle/error.txt || rc=$?
+    - |
+      if [ "$base_rc" = 2 ]; then
+        printf '\n> **Warning:** the model could not be read at the base commit, so removed topics and their readers were not checked (`readers-approve-removal`). Set `CASTLE_GITLAB_TOKEN`.\n' >> castle/report.md
+      fi
     - cat castle/error.txt >&2
     # When the model can't be read (invalid YAML, a missing file), castle check prints no
     # report, only an error on stderr. Say so on the MR instead of posting an empty note.
@@ -205,9 +239,14 @@ castle-generated:
   script:
     - |
       rc=0
+      mkdir -p castle
+      # A missing base (404) is a new model; an unreadable one fails, since left-behind files
+      # would go unnoticed.
+      base_rc=0; castle_base "$CASTLE_MODEL" castle/base.asyncapi.yaml || base_rc=$?
+      [ "$base_rc" = 2 ] && rc=1
       for t in $CASTLE_GENERATE_TARGETS; do
         castle generate "$CASTLE_MODEL" --profile "$CASTLE_PROFILE" --catalog "$CASTLE_CATALOG" \
-          --target "$t" --out "$CASTLE_GENERATED_DIR/$t" --check || rc=1
+          --target "$t" --out "$CASTLE_GENERATED_DIR/$t" --check --base castle/base.asyncapi.yaml || rc=1
       done
       exit $rc
 

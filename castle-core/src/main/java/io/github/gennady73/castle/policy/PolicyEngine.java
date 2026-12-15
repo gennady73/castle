@@ -713,6 +713,7 @@ public final class PolicyEngine {
                             });
                 }
             }
+            case "readers-approve-removal" -> out.addAll(readersApproveRemoval(control, ctx));
             case "classification-ok" -> {
                 for (CastleModel.Channel ch : ctx.ownedChannels()) {
                     if (ch.classification() != null && ctx.profile.securityReviewClassifications().contains(ch.classification())) {
@@ -733,6 +734,99 @@ public final class PolicyEngine {
             return topicOwner != null ? topicOwner : role;
         }
         return team;
+    }
+
+    /** Profile role that approves for a reading team that can't approve itself. */
+    static final String FALLBACK_ROLE = "human:platform";
+
+    /**
+     * A topic the change removes while another service still reads it needs an approval from each
+     * reading team. Removed means the base model wrote and owned it and the model no longer does,
+     * so its {@code KafkaTopic} leaves Git. Readers come from the other models the caller passes.
+     *
+     * <p>Approvals go to teams, never to named people, and the gate resolves the members from the
+     * catalog when it runs, so someone who left a team stops counting. A reading team that can't
+     * approve (no owner in its model, missing from the catalog, or no members) is handed to the
+     * profile's {@code human:platform} role, so the request can't wait forever.
+     */
+    private static List<Verdict.RequiredApproval> readersApproveRemoval(Control control, Context ctx) {
+        CastleModel base = ctx.sources.base();
+        if (base == null) {
+            return List.of();
+        }
+        Set<String> removed = new java.util.TreeSet<>(topicsWritten(base, ctx.catalog));
+        removed.removeAll(topicsWritten(ctx.model, ctx.catalog));
+        if (removed.isEmpty()) {
+            return List.of();
+        }
+        String self = ctx.model.info().title();
+        String pointer = ctx.model.info().pointer() == null ? "" : ctx.model.info().pointer();
+        List<Verdict.RequiredApproval> out = new ArrayList<>();
+        for (String topic : removed) {
+            // team -> services that read the topic, sorted for a stable report
+            Map<String, Set<String>> readersByTeam = new java.util.TreeMap<>();
+            for (CastleModel other : ctx.sources.otherModels()) {
+                if (self != null && self.equals(other.info().title())) {
+                    continue; // the service being changed
+                }
+                if (reads(other, topic)) {
+                    String service = other.info().title() == null ? "a service" : other.info().title();
+                    readersByTeam.computeIfAbsent(approvingTeam(ctx, other.info().owner()), k -> new java.util.TreeSet<>())
+                            .add(service + (other.info().owner() == null ? " (no owner)" : ""));
+                }
+            }
+            if (readersByTeam.isEmpty()) {
+                ctx.notices.add("This change removes topic '" + topic + "'. No other model reads it.");
+                continue;
+            }
+            readersByTeam.forEach((team, services) -> {
+                String reason = (ctx.model.info().owner() == null ? "This service" : ctx.model.info().owner())
+                        + " removes topic '" + topic + "', which " + String.join(", ", services) + " still read"
+                        + (services.size() == 1 ? "s" : "");
+                if (FALLBACK_ROLE.equals(team)) {
+                    reason += "; the reading team can't approve (missing from the catalog or no members) and the"
+                            + " profile names no team for " + FALLBACK_ROLE + " under roles, so nobody can approve yet";
+                } else if (team.equals(fallbackTeam(ctx))) {
+                    reason += "; the reading team can't approve (missing from the catalog or no members), so "
+                            + team + " approves for it";
+                }
+                out.add(new Verdict.RequiredApproval(control.id(), control.by(), team, reason, pointer));
+            });
+        }
+        return out;
+    }
+
+    /** Topics whose {@code KafkaTopic} the model puts in Git: those it writes and no other team owns. */
+    static Set<String> topicsWritten(CastleModel model, Catalog catalog) {
+        Set<String> out = new LinkedHashSet<>();
+        for (CastleModel.Operation op : model.operations()) {
+            if (!op.isSend() || op.channelId() == null) {
+                continue;
+            }
+            model.channel(op.channelId()).map(CastleModel.Channel::address).filter(a -> a != null)
+                    .filter(a -> catalog.topic(a).map(t -> t.owner() == null || t.owner().equals(model.info().owner()))
+                            .orElse(true))
+                    .ifPresent(out::add);
+        }
+        return out;
+    }
+
+    private static boolean reads(CastleModel model, String topic) {
+        return model.operations().stream().anyMatch(op -> op.isReceive() && op.channelId() != null
+                && model.channel(op.channelId()).map(ch -> topic.equals(ch.address())).orElse(false));
+    }
+
+    /** The reading team when it can approve; otherwise the profile's fallback role. */
+    private static String approvingTeam(Context ctx, String owner) {
+        if (owner != null && ctx.catalog.team(owner).map(t -> !t.members().isEmpty()).orElse(false)) {
+            return owner;
+        }
+        return fallbackTeam(ctx);
+    }
+
+    private static String fallbackTeam(Context ctx) {
+        String team = ctx.profile.teamForRole(FALLBACK_ROLE);
+        return team == null || Profile.OWNER_TEAM.equals(team) ? FALLBACK_ROLE : team;
     }
 
     // ------------------------------------------------------------------------------ context

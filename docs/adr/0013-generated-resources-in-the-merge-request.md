@@ -27,5 +27,11 @@ after the merge, or the author generates them and the merge request carries them
   be applied, in the same diff as the model; approvals bind to what lands.
 - No bot needs push rights to the default branch, and no second commit follows each merge.
 - Authors need Castle locally, or copy the files from a failed check's log.
-- The check covers files the model generates. A file left behind after a channel is removed is
-  not detected yet; deleting it is part of the same merge request.
+- The check also covers files left behind. With `--base`, the model as it is on the merge
+  request's base commit, `castle generate --check` fails on every file under `--out` that the
+  base generated and the model no longer does ("left behind"): a `KafkaTopic` or `KafkaUser`
+  file that stays in Git keeps the resource on the cluster. `castle-generated` and the GitHub
+  action pass the base version, read through the API; a new model has none. Files left behind by
+  changes merged before this check are not found by it; `unused-resources` lists them.
+- Deleting the file removes the resource only when Argo CD prunes. A sync without prune keeps
+  it, as before.
