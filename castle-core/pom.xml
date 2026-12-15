@@ -26,4 +26,30 @@
       <artifactId>junit-jupiter</artifactId>
     </dependency>
   </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <!-- The core API reference (docs/reference/README.md). Built offline from the sources;
+             doclint checks the comments that exist without requiring one on every member. -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-javadoc-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>core-api-javadoc</id>
+            <goals><goal>jar</goal></goals>
+          </execution>
+        </executions>
+        <configuration>
+          <doclint>all,-missing</doclint>
+          <failOnWarnings>true</failOnWarnings>
+          <detectOfflineLinks>false</detectOfflineLinks>
+          <detectJavaApiLink>false</detectJavaApiLink>
+          <doctitle>Castle core API ${project.version}</doctitle>
+          <windowtitle>Castle core API</windowtitle>
+          <bottom>Apache License 2.0. Apache Kafka is a trademark of the Apache Software Foundation.</bottom>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
 </project>

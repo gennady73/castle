@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../../schema/castle-catalog-sources.schema.json
 # How catalog.json is built for this example. In a real platform repository, add a
 # members source (GitLab groups or GitHub teams) and a schema registry. See docs/concepts/catalog.md.
 environment: prod
