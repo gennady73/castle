@@ -11,6 +11,7 @@ import java.util.List;
  * @param modelHash the model hash the evidence will be tied to
  * @param profileHash the profile the thresholds came from
  * @param durationSeconds how long producers send
+ * @param warmupSeconds the first seconds of sending, left out of the latency percentiles
  * @param topics topics the trial tier must have, with the model's partition count
  * @param producers load to generate, one per send operation plus synthetic feeds for read-only topics
  * @param consumers consumers to run, one per receive operation
@@ -23,6 +24,7 @@ public record TrialPlan(
         String modelHash,
         String profileHash,
         int durationSeconds,
+        int warmupSeconds,
         List<Topic> topics,
         List<Producer> producers,
         List<Consumer> consumers,
@@ -88,7 +90,11 @@ public record TrialPlan(
 
     public enum Action { WRITE, READ }
 
-    /** One access the design must refuse: {@code principal} doing {@code action} on {@code topic} (with {@code group}). */
+    /**
+     * One access the design must refuse: {@code principal} doing {@code action} on {@code topic}.
+     * A read with a {@code group} joins that group, so the broker may refuse the group; a read
+     * without one reads the partitions directly, so only the topic permission is tested.
+     */
     public record NegativeTest(String id, String description, String principal, Action action, String topic,
             String group) {
     }

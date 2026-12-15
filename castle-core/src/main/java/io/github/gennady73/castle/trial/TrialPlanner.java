@@ -118,7 +118,7 @@ public final class TrialPlanner {
             for (String p : writers) {
                 if (!readersByTopic.getOrDefault(topic, Set.of()).contains(p)) {
                     negatives.add(new TrialPlan.NegativeTest("writer-cannot-read:" + p + ":" + topic,
-                            p + " writes " + topic + " but cannot read it", p, TrialPlan.Action.READ, topic, p));
+                            p + " writes " + topic + " but cannot read it", p, TrialPlan.Action.READ, topic, null));
                 }
             }
         });
@@ -128,13 +128,13 @@ public final class TrialPlanner {
                     topic, null));
             negatives.add(new TrialPlan.NegativeTest("unknown-cannot-read:" + topic,
                     "a principal with no grants cannot read " + topic, TrialPlan.NOBODY, TrialPlan.Action.READ, topic,
-                    TrialPlan.NOBODY));
+                    null));
         }
 
         if (producers.isEmpty() && consumers.isEmpty()) {
             notes.add("The model has no operation with a channel and a principal, so there is no load to run.");
         }
-        return new TrialPlan(model.info().title(), model.hash(), profile.contentHash(), t.durationSeconds(),
+        return new TrialPlan(model.info().title(), model.hash(), profile.contentHash(), t.durationSeconds(), t.warmupSeconds(),
                 List.copyOf(topics.values()), List.copyOf(producers), List.copyOf(consumers), List.copyOf(thresholds),
                 List.copyOf(negatives), List.copyOf(notes));
     }

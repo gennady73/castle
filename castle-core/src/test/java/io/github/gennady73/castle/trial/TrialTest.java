@@ -41,7 +41,9 @@ class TrialTest {
         assertEquals(570, throughput.limit(), 0.001); // 95 % of 600
         assertEquals(12, plan.topics().get(0).partitions());
         assertEquals(castle.hash(Fixtures.orders()), plan.modelHash());
-        assertTrue(plan.negatives().stream().anyMatch(n -> n.id().equals("writer-cannot-read:orders-service:orders.order-created.v1")));
+        assertTrue(plan.negatives().stream().anyMatch(n -> n.id().equals("writer-cannot-read:orders-service:orders.order-created.v1")
+                && n.group() == null)); // without a group, so the topic permission is what is tested
+        assertEquals(10, plan.warmupSeconds());
         assertTrue(plan.negatives().stream().anyMatch(n -> n.principal().equals(TrialPlan.NOBODY)
                 && n.action() == TrialPlan.Action.WRITE));
     }
@@ -158,6 +160,8 @@ class TrialTest {
         assertThrows(IllegalArgumentException.class, () -> Profile.fromYaml("trial: { minThroughputRatio: 2 }"));
         assertEquals(Profile.Trial.DEFAULT, Profile.fromYaml("default: 1").trial());
         assertEquals(45, Profile.fromYaml("trial: { durationSeconds: 45 }").trial().durationSeconds());
+        assertThrows(IllegalArgumentException.class,
+                () -> Profile.fromYaml("trial: { durationSeconds: 10, warmupSeconds: 10 }"));
     }
 
     /** Measurements that meet every threshold at {@code speed} = 1, with negatives denied or allowed. */

@@ -45,17 +45,21 @@ run() {
   local ns=$1 plan=$2 out=$3
   mkdir -p "$out"
   # Every principal in the plan gets its Strimzi user Secret mounted at /creds/<principal>.
-  local principals mounts="" volumes=""
+  local principals mounts="" volumes="" seen=" "
   principals=$(sed -n 's/.*"principal" *: *"\([^"]*\)".*/\1/p' "$plan" | sort -u)
   for p in $principals castle-trial-feeder castle-trial-nobody; do
-    case " $mounts " in *"/creds/$p "*) continue ;; esac
+    case "$seen" in *" $p "*) continue ;; esac
+    seen+="$p "
     mounts+="        - { name: u-$p, mountPath: /creds/$p, readOnly: true }"$'\n'
     volumes+="    - name: u-$p"$'\n'"      secret: { secretName: $p }"$'\n'
   done
   awk -v m="$mounts" -v v="$volumes" -v ns="$ns" '
     /__PRINCIPAL_MOUNTS__/ { printf "%s", m; next }
     /__PRINCIPAL_VOLUMES__/ { printf "%s", v; next }
-    { gsub(/__NS__/, ns); print }' "$here/harness-pod.yaml" | oc apply -f -
+    { gsub(/__NS__/, ns); print }' "$here/harness-pod.yaml" > "$out/harness-pod.yaml"
+  # A pod's volumes can't change: replace the pod of an earlier run.
+  oc delete pod/castle-trial-harness -n "$ns" --ignore-not-found --wait=true
+  oc apply -f "$out/harness-pod.yaml"
   oc wait pod/castle-trial-harness -n "$ns" --for=condition=Ready --timeout=300s
 
   oc exec -i -n "$ns" castle-trial-harness -- sh -c 'cat > /work/castle.jar' < "${CASTLE_JAR}"
@@ -84,6 +88,9 @@ down() {
   if [ "$(oc get ns "$ns" -o jsonpath='{.metadata.labels.castle\.io/trial}' 2>/dev/null)" != "true" ]; then
     log "$ns is not a Castle trial namespace; not deleting it"; return 1
   fi
+  # Topics and users first, while the entity operator still runs to clear their finalizers;
+  # deleting the namespace alone removes the operator first and leaves the topics stuck.
+  oc delete kafkatopic,kafkauser --all -n "$ns" --wait=true --timeout=180s || true
   oc delete ns "$ns" --wait=true --timeout=300s
 }
 

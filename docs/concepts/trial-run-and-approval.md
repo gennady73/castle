@@ -62,12 +62,16 @@ Negative tests prove the access design. Each must be refused by the broker:
 - a writer cannot read the topic it writes;
 - `castle-trial-nobody`, which authenticates but holds no grant, can neither read nor write.
 
+"Cannot read" tests read the partitions without a consumer group, so the topic permission is
+what the broker refuses, not the group.
+
 ## Profile
 
 ```yaml
 trial:
   required: true            # level 3 and up: approvals wait for passing evidence (default false)
   durationSeconds: 60
+  warmupSeconds: 10         # left out of the latency percentiles (connections, leader elections)
   minThroughputRatio: 0.95
   maxProduceP99Ms: 200
   maxEndToEndP99Ms: 1000

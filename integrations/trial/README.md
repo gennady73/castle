@@ -27,6 +27,9 @@ Pass the model of every topic the trial reads to `up`, so the topic exists in th
 generated resources are re-targeted at the trial cluster (`castle-trial`) and SCRAM, so the
 ACLs under test are the ones the merge request deploys.
 
+Brokers get 2 CPUs each: with 1 CPU on the shared sandbox, a 600 msg/s producer measured
+255 to 432 ms produce p99 against the 200 ms default.
+
 What CI needs: a service account that may create namespaces with the `castle.io/trial` label and
 Strimzi resources in them, and a Strimzi operator that watches all namespaces (or the trial ones).
 

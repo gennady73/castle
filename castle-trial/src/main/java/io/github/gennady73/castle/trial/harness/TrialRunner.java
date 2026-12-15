@@ -66,6 +66,8 @@ public final class TrialRunner {
     private final Settings settings;
     private final Clock clock;
     private final Consumer<String> log;
+    /** Latency samples of messages sent before this time are left out of the percentiles. */
+    private volatile long warmupEndsNanos = Long.MIN_VALUE;
 
     public TrialRunner(ClientConfigs configs, Settings settings, Clock clock, Consumer<String> log) {
         this.configs = configs;
@@ -106,6 +108,8 @@ public final class TrialRunner {
         log.accept("consumers ready: " + consumerTasks.size());
 
         // 2. Producers send at their planned rate for the planned time.
+        long warmupEnds = System.nanoTime() + TimeUnit.SECONDS.toNanos(plan.warmupSeconds());
+        warmupEndsNanos = warmupEnds;
         List<ProducerTask> producerTasks = new ArrayList<>();
         for (TrialPlan.Producer p : plan.producers()) {
             Optional<Map<String, Object>> cfg = configs.forPrincipal(p.principal());
@@ -191,8 +195,10 @@ public final class TrialRunner {
                                 if (ex == null) {
                                     acked.incrementAndGet();
                                     ackedOnTopic.incrementAndGet();
-                                    synchronized (latency) {
-                                        latency.add((System.nanoTime() - sentAt) / 1000);
+                                    if (sentAt >= warmupEndsNanos) {
+                                        synchronized (latency) {
+                                            latency.add((System.nanoTime() - sentAt) / 1000);
+                                        }
                                     }
                                 } else {
                                     errors.incrementAndGet();
@@ -269,7 +275,10 @@ public final class TrialRunner {
                                 continue;
                             }
                             received.incrementAndGet();
-                            latency.add((now - ByteBuffer.wrap(t.value()).getLong()) / 1000);
+                            long sentAt = ByteBuffer.wrap(t.value()).getLong();
+                            if (sentAt >= warmupEndsNanos) {
+                                latency.add((now - sentAt) / 1000);
+                            }
                             lastReceived = now;
                         }
                         if (now >= nextLagSample) {
@@ -353,8 +362,11 @@ public final class TrialRunner {
     }
 
     private Measurements.NegativeResult tryRead(TrialPlan.NegativeTest n, Map<String, Object> cfg, long timeoutMs) {
+        if (n.group() == null) {
+            return tryReadPartitions(n, cfg, timeoutMs);
+        }
         Map<String, Object> props = new LinkedHashMap<>(cfg);
-        props.put(ConsumerConfig.GROUP_ID_CONFIG, n.group() != null ? n.group() : n.principal());
+        props.put(ConsumerConfig.GROUP_ID_CONFIG, n.group());
         props.put(ConsumerConfig.CLIENT_ID_CONFIG, "castle-trial-negative-" + n.principal());
         props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
         props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
@@ -375,6 +387,37 @@ public final class TrialRunner {
                 }
             }
             return new Measurements.NegativeResult(n.id(), Measurements.Observed.ERROR, "no answer within the timeout");
+        }
+    }
+
+    /** Reads the topic's partitions without a group, so only the topic Read permission decides. */
+    private Measurements.NegativeResult tryReadPartitions(TrialPlan.NegativeTest n, Map<String, Object> cfg,
+            long timeoutMs) {
+        Map<String, Object> props = new LinkedHashMap<>(cfg);
+        props.remove(ConsumerConfig.GROUP_ID_CONFIG);
+        props.put(ConsumerConfig.CLIENT_ID_CONFIG, "castle-trial-negative-" + n.principal());
+        props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "false");
+        props.put(ConsumerConfig.DEFAULT_API_TIMEOUT_MS_CONFIG, String.valueOf(timeoutMs));
+        try (KafkaConsumer<byte[], byte[]> consumer = new KafkaConsumer<>(props, new ByteArrayDeserializer(),
+                new ByteArrayDeserializer())) {
+            List<TopicPartition> partitions = consumer.partitionsFor(n.topic(), Duration.ofMillis(timeoutMs)).stream()
+                    .map(p -> new TopicPartition(p.topic(), p.partition())).toList();
+            if (partitions.isEmpty()) {
+                return new Measurements.NegativeResult(n.id(), Measurements.Observed.ERROR, "the topic has no partitions");
+            }
+            consumer.assign(partitions);
+            consumer.seekToBeginning(partitions);
+            long until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+            while (System.nanoTime() < until) {
+                ConsumerRecords<byte[], byte[]> records = consumer.poll(Duration.ofMillis(500));
+                if (!records.isEmpty()) {
+                    return new Measurements.NegativeResult(n.id(), Measurements.Observed.ALLOWED,
+                            "read " + records.count() + " messages without a group");
+                }
+            }
+            // Fetching returned nothing and raised nothing: the broker allowed the read of an empty range.
+            return new Measurements.NegativeResult(n.id(), Measurements.Observed.ALLOWED,
+                    "fetched without a refusal (no messages in range)");
         }
     }
 

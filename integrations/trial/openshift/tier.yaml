@@ -20,9 +20,9 @@ metadata:
   namespace: __NS__
 spec:
   hard:
-    requests.cpu: "3"
+    requests.cpu: "4"
     requests.memory: 6Gi
-    limits.cpu: "6"
+    limits.cpu: "10"
     limits.memory: 8Gi
     persistentvolumeclaims: "0"     # ephemeral storage only: nothing outlives the trial
     pods: "12"
@@ -77,8 +77,8 @@ spec:
   storage:
     type: ephemeral
   resources:
-    requests: { cpu: 250m, memory: 1Gi }
-    limits: { cpu: "1", memory: 1536Mi }
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { cpu: "2", memory: 1536Mi }   # 1 CPU gave 255-432 ms produce p99 on the shared sandbox
 ---
 apiVersion: kafka.strimzi.io/v1beta2
 kind: Kafka

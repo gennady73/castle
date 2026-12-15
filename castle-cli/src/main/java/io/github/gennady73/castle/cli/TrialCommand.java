@@ -107,6 +107,7 @@ final class TrialCommand implements Runnable {
         public Integer call() throws Exception {
             TrialPlan p = Inputs.JSON.readValue(Inputs.read(plan), TrialPlan.class);
             TrialPlan toRun = duration == null ? p : new TrialPlan(p.model(), p.modelHash(), p.profileHash(), duration,
+                    Math.min(p.warmupSeconds(), Math.max(0, duration - 1)),
                     p.topics(), p.producers(), p.consumers(), p.thresholds(), p.negatives(), p.notes());
             Map<String, Object> common = new LinkedHashMap<>();
             if (clientConfig != null) {

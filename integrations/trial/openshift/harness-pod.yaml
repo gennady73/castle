@@ -1,6 +1,6 @@
 # The harness pod. trial-tier.sh copies castle.jar and plan.json in and runs 'castle trial run'.
 # In CI, use an image that already contains castle.jar instead of copying it.
-# Placeholders: __NS__, __PRINCIPAL_VOLUMES__ and __PRINCIPAL_MOUNTS__ (one Secret per principal).
+# trial-tier.sh fills in the namespace and one volume and mount per principal's user Secret.
 apiVersion: v1
 kind: Pod
 metadata:

@@ -37,6 +37,8 @@ public record Profile(
      * @param required whether approvals need passing trial evidence from level 3 ({@code trial-run}).
      *        Off by default while phase 3 rolls out, so existing level 3 pipelines keep working
      * @param durationSeconds how long the load runs
+     * @param warmupSeconds the first seconds of the load, left out of the latency percentiles so
+     *        connection set-up and leader elections don't count as the design's latency
      * @param minThroughputRatio share of the target rate a producer must reach, 0 to 1
      * @param maxProduceP99Ms p99 of the time from send to broker acknowledgement
      * @param maxEndToEndP99Ms p99 of the time from send to receipt by a consumer
@@ -44,10 +46,10 @@ public record Profile(
      * @param maxConsumerLag lag limit for consumers whose operation sets no {@code maxConsumerLag}
      * @param feedMessagesPerSecond rate of the synthetic producer for topics the model only reads
      */
-    public record Trial(boolean required, int durationSeconds, double minThroughputRatio, long maxProduceP99Ms,
+    public record Trial(boolean required, int durationSeconds, int warmupSeconds, double minThroughputRatio, long maxProduceP99Ms,
             long maxEndToEndP99Ms, double maxErrorRate, long maxConsumerLag, double feedMessagesPerSecond) {
 
-        public static final Trial DEFAULT = new Trial(false, 60, 0.95, 200, 1000, 0.0, 10_000, 10);
+        public static final Trial DEFAULT = new Trial(false, 60, 10, 0.95, 200, 1000, 0.0, 10_000, 10);
     }
 
     /**
@@ -315,12 +317,16 @@ public record Profile(
         Trial t = new Trial(
                 m.get("required") instanceof Boolean b ? b : d.required(),
                 (int) number(m, "durationSeconds", d.durationSeconds(), 1, 3600),
+                (int) number(m, "warmupSeconds", d.warmupSeconds(), 0, 600),
                 number(m, "minThroughputRatio", d.minThroughputRatio(), 0, 1),
                 (long) number(m, "maxProduceP99Ms", d.maxProduceP99Ms(), 1, 600_000),
                 (long) number(m, "maxEndToEndP99Ms", d.maxEndToEndP99Ms(), 1, 600_000),
                 number(m, "maxErrorRate", d.maxErrorRate(), 0, 1),
                 (long) number(m, "maxConsumerLag", d.maxConsumerLag(), 0, Long.MAX_VALUE),
                 number(m, "feedMessagesPerSecond", d.feedMessagesPerSecond(), 0.1, 1_000_000));
+        if (t.warmupSeconds() >= t.durationSeconds()) {
+            throw new IllegalArgumentException("trial.warmupSeconds must be shorter than trial.durationSeconds");
+        }
         return t;
     }
 
