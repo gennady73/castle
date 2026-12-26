@@ -714,4 +714,147 @@ class PolicyEngineTest {
         assertTrue(noRole.requiredApprovals().stream().anyMatch(r -> r.team().equals("human:platform")
                 && r.reason().contains("nobody can approve yet")));
     }
+
+    // ------------------------------------------------------------- partition changes
+
+    private Verdict checkPartitions(String model, String base, Integer defaults, String... others) {
+        return castle.check("model.yaml", model, profile, catalog,
+                new io.github.gennady73.castle.policy.CheckSources(null, null, base == null ? null : model(base),
+                        java.util.Arrays.stream(others).map(PolicyEngineTest::model).toList(), defaults));
+    }
+
+    private static String ordersWithPartitions(int n) {
+        return Fixtures.orders().replace("partitions: 12", "partitions: " + n);
+    }
+
+    @Test
+    void fewerPartitionsThanTheCatalogFailOnTheirLine() {
+        Verdict v = check(ordersWithPartitions(6));
+        assertEquals(Verdict.Outcome.FAIL, v.verdict());
+        Verdict.ControlResult c = control(v, "partitions-not-reduced").orElseThrow();
+        assertEquals(1, c.findings().size());
+        assertTrue(c.findings().get(0).message().contains("has 12 partitions and the model asks for 6"),
+                c.findings().toString());
+        int line = Fixtures.orders().substring(0, Fixtures.orders().indexOf("partitions: 12")).split("\n", -1).length;
+        assertEquals(line, c.findings().get(0).range().startLine());
+    }
+
+    @Test
+    void fewerPartitionsFailInDevToo() {
+        Verdict v = check(ordersWithPartitions(6).replace("x-castle-environment: prod", "x-castle-environment: dev"));
+        assertEquals(1, v.level());
+        assertEquals(Verdict.Status.FAIL, control(v, "partitions-not-reduced").orElseThrow().status());
+    }
+
+    @Test
+    void theHigherOfCatalogAndBaseIsTheCurrentCount() {
+        // The base was raised to 18 and merged; the catalog still says 12.
+        Verdict v = checkPartitions(ordersWithPartitions(15), ordersWithPartitions(18), null);
+        assertTrue(control(v, "partitions-not-reduced").orElseThrow().findings().get(0).message()
+                .contains("has 18 partitions"));
+        // An older base doesn't hide what the catalog knows.
+        assertEquals(Verdict.Outcome.FAIL, checkPartitions(ordersWithPartitions(8), ordersWithPartitions(6), null).verdict());
+    }
+
+    @Test
+    void droppingThePartitionCountIsComparedWithThePlatformDefault() {
+        String unstated = Fixtures.orders().replace("        partitions: 12\n", "");
+        assertEquals(Verdict.Outcome.FAIL, checkPartitions(unstated, Fixtures.orders(), 3).verdict());
+        assertEquals(Verdict.Outcome.PASS, checkPartitions(unstated, Fixtures.orders(), 12).verdict());
+        Verdict unknown = checkPartitions(unstated, Fixtures.orders(), null);
+        assertEquals(Verdict.Outcome.PASS, unknown.verdict());
+        assertEquals(1, unknown.notices().stream().filter(n -> n.contains("partitions-not-reduced not checked")).count(),
+                unknown.notices().toString());
+    }
+
+    @Test
+    void morePartitionsNeedTheReadingTeamInProd() {
+        Verdict v = checkPartitions(ordersWithPartitions(20), Fixtures.orders(), null, Fixtures.warehouse());
+        assertEquals(Verdict.Outcome.NEEDS_APPROVAL, v.verdict());
+        assertEquals(1, v.requiredApprovals().size());
+        Verdict.RequiredApproval a = v.requiredApprovals().get(0);
+        assertEquals("readers-approve-partitions", a.control());
+        assertEquals("team-warehouse", a.team());
+        assertTrue(a.reason().contains("from 12 to 20") && a.reason().contains("warehouse-service"), a.reason());
+        assertTrue(v.notices().stream().anyMatch(n -> n.contains("go from 12 to 20")), v.notices().toString());
+    }
+
+    @Test
+    void morePartitionsInDevOnlyLeaveANotice() {
+        Verdict v = checkPartitions(ordersWithPartitions(20).replace("x-castle-environment: prod",
+                "x-castle-environment: dev"), null, null, Fixtures.warehouse());
+        assertEquals(Verdict.Outcome.PASS, v.verdict());
+        assertTrue(v.notices().stream().anyMatch(n -> n.contains("go from 12 to 20")), v.notices().toString());
+    }
+
+    @Test
+    void unchangedNewAndForeignTopicsHaveNoPartitionChange() {
+        Verdict same = checkPartitions(Fixtures.orders(), Fixtures.orders(), 3, Fixtures.warehouse());
+        assertEquals(Verdict.Outcome.PASS, same.verdict());
+        assertTrue(same.notices().isEmpty(), same.notices().toString());
+        // Warehouse creates one topic and only reads the other, without stating its partitions.
+        Verdict reader = checkPartitions(Fixtures.warehouse(), null, 3);
+        assertEquals(Verdict.Status.PASS, control(reader, "partitions-not-reduced").orElseThrow().status());
+        assertTrue(reader.notices().isEmpty(), reader.notices().toString());
+    }
+
+    // ------------------------------------------------------------- classification-not-lowered
+
+    /** The example catalog with order-created classified as given. */
+    private static Catalog ordersClassified(String classification) {
+        String json = Fixtures.read("catalog.json");
+        String changed = json.replace("\"classification\" : \"internal\"", "\"classification\" : \"" + classification + "\"");
+        assertNotEquals(json, changed);
+        return Catalog.fromJson(changed);
+    }
+
+    private static List<Verdict.RequiredApproval> lowered(Verdict v) {
+        return v.requiredApprovals().stream().filter(r -> r.control().equals("classification-not-lowered")).toList();
+    }
+
+    @Test
+    void writingWhatWasReadToALowerClassificationNeedsSecurity() {
+        Verdict v = castle.check("model.yaml", Fixtures.warehouse(), profile, ordersClassified("secret"));
+        assertEquals(5, v.level());
+        assertEquals(1, lowered(v).size());
+        Verdict.RequiredApproval a = lowered(v).get(0);
+        assertEquals("security-reviewers", a.team());
+        assertEquals("This service reads 'orders.order-created.v1' (secret) and writes 'warehouse.stock-reserved.v1' (internal)",
+                a.reason());
+    }
+
+    @Test
+    void aModelCannotPlayDownWhatItReads() {
+        String model = Fixtures.warehouse().replace("    address: orders.order-created.v1\n",
+                "    address: orders.order-created.v1\n    x-castle-classification: public\n");
+        assertEquals(1, lowered(castle.check("model.yaml", model, profile, ordersClassified("sensitive"))).size());
+    }
+
+    @Test
+    void sameOrHigherClassificationNeedsNoExtraApproval() {
+        for (String target : List.of("sensitive", "secret")) {
+            Verdict v = castle.check("model.yaml", Fixtures.warehouse().replace("x-castle-classification: internal",
+                    "x-castle-classification: " + target), profile, ordersClassified("sensitive"));
+            assertTrue(v.level() >= 4);
+            assertTrue(lowered(v).isEmpty(), lowered(v).toString());
+        }
+    }
+
+    @Test
+    void loweringAnExistingTopicNeedsSecurity() {
+        Verdict v = castle.check("model.yaml", Fixtures.orders(), profile, ordersClassified("sensitive"));
+        assertEquals(1, lowered(v).size());
+        assertEquals("Topic 'orders.order-created.v1' is lowered from sensitive to internal", lowered(v).get(0).reason());
+    }
+
+    @Test
+    void writingToAnotherTeamsUnclassifiedTopicCountsAsTheLowest() {
+        String json = Fixtures.read("catalog.json").replace("\"classification\" : \"internal\"",
+                "\"classification\" : \"secret\"");
+        Catalog c = Catalog.fromJson(json.replace("\"topics\" : [ {", "\"topics\" : [ { \"name\" : \"warehouse.stock-reserved.v1\","
+                + " \"owner\" : \"team-orders\", \"partitions\" : 6 }, {"));
+        Verdict v = castle.check("model.yaml", Fixtures.warehouse(), profile, c);
+        assertEquals(1, lowered(v).size());
+        assertTrue(lowered(v).get(0).reason().endsWith("(no classification)"), lowered(v).get(0).reason());
+    }
 }

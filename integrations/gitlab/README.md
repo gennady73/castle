@@ -91,6 +91,10 @@ missing from the catalog, is handed to the team behind `human:platform` in the p
 `roles`; set it, for example `human:platform: team:platform-team`, or such a removal can't be
 approved. If the base can't be read, the report says removals were not checked.
 
+The same models tell `castle-check` who reads a topic whose partition count goes up. From level 3,
+`readers-approve-partitions` asks each of those teams, because keys move to other partitions. A
+lower count fails the check at every level.
+
 ## Keeping the catalog current
 
 `castle-catalog` rebuilds `catalog.json` from `catalog-sources.yaml` and commits it when its

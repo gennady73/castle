@@ -180,6 +180,7 @@ public final class PolicyEngine {
             case "purpose-and-schema" -> purposeAndSchema(ctx, out);
             case "classification-declared" -> classificationDeclared(ctx, out);
             case "replication-floor" -> replicationFloor(ctx, out);
+            case "partitions-not-reduced" -> partitionsNotReduced(ctx, out);
             case "throughput-budget" -> {
                 return throughputBudget(ctx, out);
             }
@@ -236,6 +237,77 @@ public final class PolicyEngine {
                 String at = ch.settingPointers().get("min.insync.replicas");
                 out.add(new Finding("min.insync.replicas " + isr + " on '" + ch.address() + "' must be below replicas ("
                         + r + "), or writes stop whenever one broker is down", at, ctx.doc.rangeOf(at)));
+            }
+        }
+    }
+
+    /** A topic this model writes whose partition count differs from the current one. */
+    private record PartitionChange(String topic, long from, long to, String pointer) {
+        boolean reduced() {
+            return to < from;
+        }
+    }
+
+    /**
+     * Partition counts the change gives existing topics, against the current count: the higher of
+     * the catalog's figure and the base model's. The catalog can trail a merge, and a count never
+     * goes down, so the higher one is the newer one. A model that states no count gets the
+     * platform default; when that is unknown too, a notice says the count was not checked.
+     */
+    private static List<PartitionChange> partitionChanges(Context ctx) {
+        List<PartitionChange> out = new ArrayList<>();
+        for (String topic : topicsWritten(ctx.model, ctx.catalog)) {
+            CastleModel.Channel ch = ctx.model.channelByAddress(topic).orElseThrow();
+            Long inCatalog = ctx.catalog.topic(topic).map(Catalog.Topic::partitions).map(Integer::longValue).orElse(null);
+            Long inBase = ctx.sources.base() == null || !topicsWritten(ctx.sources.base(), ctx.catalog).contains(topic)
+                    ? null
+                    : ctx.sources.base().channelByAddress(topic).map(b -> partitionsOf(ctx, b)).orElse(null);
+            if (inCatalog == null && inBase == null) {
+                continue; // a new topic, or one whose current count nobody knows
+            }
+            long current = Math.max(inCatalog == null ? 0 : inCatalog, inBase == null ? 0 : inBase);
+            Long wanted = partitionsOf(ctx, ch);
+            if (wanted == null) {
+                if (ch.topicSettings().get("partitions") == null) {
+                    String note = "partitions-not-reduced not checked: '" + topic + "' has " + current
+                            + " partitions, and the model states none, so the platform default applies";
+                    if (!ctx.notices.contains(note)) {
+                        ctx.notices.add(note);
+                    }
+                }
+                continue; // capacity-limits reports a count that is not a number
+            }
+            if (wanted != current) {
+                out.add(new PartitionChange(topic, current, wanted,
+                        ch.settingPointers().getOrDefault("partitions", ch.pointer())));
+            }
+        }
+        return out;
+    }
+
+    private static Long partitionsOf(Context ctx, CastleModel.Channel ch) {
+        Object stated = ch.topicSettings().get("partitions");
+        if (stated != null) {
+            return asLong(stated);
+        }
+        return ctx.sources.defaultPartitions() == null ? null : ctx.sources.defaultPartitions().longValue();
+    }
+
+    /**
+     * Kafka cannot reduce a topic's partitions, so a lower count would only fail after the merge.
+     * An increase is possible but moves keys to other partitions, so it leaves a notice here;
+     * {@code readers-approve-partitions} asks the reading teams from level 3.
+     */
+    private static void partitionsNotReduced(Context ctx, List<Finding> out) {
+        for (PartitionChange c : partitionChanges(ctx)) {
+            if (c.reduced()) {
+                out.add(new Finding("'" + c.topic() + "' has " + c.from() + " partitions and the model asks for " + c.to()
+                        + ": Kafka can't reduce partitions. Keep " + c.from() + ", or create a new topic version",
+                        c.pointer(), ctx.doc.rangeOf(c.pointer())));
+            } else {
+                ctx.notices.add("Partitions of '" + c.topic() + "' go from " + c.from() + " to " + c.to()
+                        + ": keys move to other partitions, so the order of messages with the same key is not kept"
+                        + " across the change");
             }
         }
     }
@@ -720,6 +792,8 @@ public final class PolicyEngine {
                 }
             }
             case "readers-approve-removal" -> out.addAll(readersApproveRemoval(control, ctx));
+            case "readers-approve-partitions" -> out.addAll(readersApprovePartitions(control, ctx));
+            case "classification-not-lowered" -> out.addAll(classificationNotLowered(control, ctx));
             case "classification-ok" -> {
                 for (CastleModel.Channel ch : ctx.ownedChannels()) {
                     if (ch.classification() != null && ctx.profile.securityReviewClassifications().contains(ch.classification())) {
@@ -765,41 +839,127 @@ public final class PolicyEngine {
         if (removed.isEmpty()) {
             return List.of();
         }
-        String self = ctx.model.info().title();
         String pointer = ctx.model.info().pointer() == null ? "" : ctx.model.info().pointer();
         List<Verdict.RequiredApproval> out = new ArrayList<>();
         for (String topic : removed) {
-            // team -> services that read the topic, sorted for a stable report
-            Map<String, Set<String>> readersByTeam = new java.util.TreeMap<>();
-            for (CastleModel other : ctx.sources.otherModels()) {
-                if (self != null && self.equals(other.info().title())) {
-                    continue; // the service being changed
-                }
-                if (reads(other, topic)) {
-                    String service = other.info().title() == null ? "a service" : other.info().title();
-                    readersByTeam.computeIfAbsent(approvingTeam(ctx, other.info().owner()), k -> new java.util.TreeSet<>())
-                            .add(service + (other.info().owner() == null ? " (no owner)" : ""));
-                }
-            }
+            Map<String, Set<String>> readersByTeam = readersByTeam(ctx, topic);
             if (readersByTeam.isEmpty()) {
                 ctx.notices.add("This change removes topic '" + topic + "'. No other model reads it.");
                 continue;
             }
-            readersByTeam.forEach((team, services) -> {
-                String reason = (ctx.model.info().owner() == null ? "This service" : ctx.model.info().owner())
-                        + " removes topic '" + topic + "', which " + String.join(", ", services) + " still read"
-                        + (services.size() == 1 ? "s" : "");
-                if (FALLBACK_ROLE.equals(team)) {
-                    reason += "; the reading team can't approve (missing from the catalog or no members) and the"
-                            + " profile names no team for " + FALLBACK_ROLE + " under roles, so nobody can approve yet";
-                } else if (team.equals(fallbackTeam(ctx))) {
-                    reason += "; the reading team can't approve (missing from the catalog or no members), so "
-                            + team + " approves for it";
-                }
-                out.add(new Verdict.RequiredApproval(control.id(), control.by(), team, reason, pointer));
-            });
+            readersByTeam.forEach((team, services) -> out.add(readerApproval(control, ctx, team,
+                    " removes topic '" + topic + "', which " + String.join(", ", services) + " still read"
+                            + (services.size() == 1 ? "s" : ""), pointer)));
         }
         return out;
+    }
+
+    /**
+     * More partitions on an existing topic move keys to other partitions, which breaks per-key
+     * order for every consumer, so each reading team approves. A reduction needs no approval:
+     * {@code partitions-not-reduced} fails it.
+     */
+    private static List<Verdict.RequiredApproval> readersApprovePartitions(Control control, Context ctx) {
+        List<Verdict.RequiredApproval> out = new ArrayList<>();
+        for (PartitionChange c : partitionChanges(ctx)) {
+            if (c.reduced()) {
+                continue;
+            }
+            readersByTeam(ctx, c.topic()).forEach((team, services) -> out.add(readerApproval(control, ctx, team,
+                    " raises the partitions of '" + c.topic() + "' from " + c.from() + " to " + c.to()
+                            + ", which changes key order for " + String.join(", ", services), c.pointer())));
+        }
+        return out;
+    }
+
+    /** Team that approves -> the other services that read the topic, sorted for a stable report. */
+    private static Map<String, Set<String>> readersByTeam(Context ctx, String topic) {
+        String self = ctx.model.info().title();
+        Map<String, Set<String>> out = new java.util.TreeMap<>();
+        for (CastleModel other : ctx.sources.otherModels()) {
+            if (self != null && self.equals(other.info().title())) {
+                continue; // the service being changed
+            }
+            if (reads(other, topic)) {
+                String service = other.info().title() == null ? "a service" : other.info().title();
+                out.computeIfAbsent(approvingTeam(ctx, other.info().owner()), k -> new java.util.TreeSet<>())
+                        .add(service + (other.info().owner() == null ? " (no owner)" : ""));
+            }
+        }
+        return out;
+    }
+
+    private static Verdict.RequiredApproval readerApproval(Control control, Context ctx, String team, String change,
+            String pointer) {
+        String reason = (ctx.model.info().owner() == null ? "This service" : ctx.model.info().owner()) + change;
+        if (FALLBACK_ROLE.equals(team)) {
+            reason += "; the reading team can't approve (missing from the catalog or no members) and the"
+                    + " profile names no team for " + FALLBACK_ROLE + " under roles, so nobody can approve yet";
+        } else if (team.equals(fallbackTeam(ctx))) {
+            reason += "; the reading team can't approve (missing from the catalog or no members), so "
+                    + team + " approves for it";
+        }
+        return new Verdict.RequiredApproval(control.id(), control.by(), team, reason, pointer);
+    }
+
+    /**
+     * Data keeps its classification when a service passes it on. Security approves when the model
+     * lowers the classification of an existing topic, or writes to a topic classified lower than
+     * one it reads: a dead-letter topic, for example, holds copies of the original messages.
+     * Whether the written data still carries the sensitive part is a judgment Castle can't make.
+     *
+     * <p>The order is that of the profile's {@code classifications}, least sensitive first.
+     */
+    private static List<Verdict.RequiredApproval> classificationNotLowered(Control control, Context ctx) {
+        List<String> order = ctx.profile.classifications();
+        String team = resolve(ctx, control.by(), null);
+        List<Verdict.RequiredApproval> out = new ArrayList<>();
+
+        Map<String, String> read = new java.util.TreeMap<>(); // topic -> classification
+        for (CastleModel.Operation op : ctx.model.operations()) {
+            if (op.isReceive() && op.channelId() != null) {
+                ctx.model.channel(op.channelId()).filter(ch -> ch.address() != null)
+                        .ifPresent(ch -> read.put(ch.address(), sourceClassification(ctx, ch)));
+            }
+        }
+
+        Set<String> seen = new java.util.HashSet<>();
+        for (CastleModel.Operation op : ctx.model.operations()) {
+            CastleModel.Channel ch = !op.isSend() || op.channelId() == null ? null
+                    : ctx.model.channel(op.channelId()).orElse(null);
+            if (ch == null || ch.address() == null || !seen.add(ch.address())) {
+                continue;
+            }
+            Optional<Catalog.Topic> existing = ctx.catalog.topic(ch.address());
+            boolean owned = ctx.ownedChannels().contains(ch);
+            String target = owned ? ch.classification() : existing.map(Catalog.Topic::classification).orElse(null);
+            if (owned && !order.contains(target)) {
+                continue; // classification-declared reports it
+            }
+            int rank = Math.max(0, order.indexOf(target)); // another team's unclassified topic counts as the lowest
+            String at = owned ? Pointers.child(ch.pointer(), Extensions.CLASSIFICATION) : ch.pointer();
+            String before = existing.map(Catalog.Topic::classification).orElse(null);
+            if (owned && order.indexOf(before) > rank) {
+                out.add(new Verdict.RequiredApproval(control.id(), control.by(), team, "Topic '" + ch.address()
+                        + "' is lowered from " + before + " to " + target, at));
+            }
+            List<String> higher = read.entrySet().stream()
+                    .filter(e -> !e.getKey().equals(ch.address()) && order.indexOf(e.getValue()) > rank)
+                    .map(e -> "'" + e.getKey() + "' (" + e.getValue() + ")").toList();
+            if (!higher.isEmpty()) {
+                out.add(new Verdict.RequiredApproval(control.id(), control.by(), team, "This service reads "
+                        + String.join(", ", higher) + " and writes '" + ch.address() + "' ("
+                        + (target == null ? "no classification" : target) + ")", at));
+            }
+        }
+        return out;
+    }
+
+    /** The more sensitive of what the catalog and the model say, so a model can't play down what it reads. */
+    private static String sourceClassification(Context ctx, CastleModel.Channel ch) {
+        String known = ctx.catalog.topic(ch.address()).map(Catalog.Topic::classification).orElse(null);
+        List<String> order = ctx.profile.classifications();
+        return order.indexOf(known) >= order.indexOf(ch.classification()) ? known : ch.classification();
     }
 
     /** Topics whose {@code KafkaTopic} the model puts in Git: those it writes and no other team owns. */

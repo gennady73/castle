@@ -3,6 +3,7 @@ package io.github.gennady73.castle.cli;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import io.github.gennady73.castle.catalog.Catalog;
+import io.github.gennady73.castle.generate.Generators;
 import io.github.gennady73.castle.policy.Profile;
 import io.github.gennady73.castle.trial.Evidence;
 import java.io.IOException;
@@ -10,6 +11,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 
 /** File reading and JSON writing shared by the commands. All I/O lives here, not in the core. */
 final class Inputs {
@@ -29,6 +31,12 @@ final class Inputs {
 
     static Profile profile(Path path) {
         return path == null ? Profile.defaults() : Profile.fromYaml(read(path));
+    }
+
+    /** Partitions the Strimzi generator gives a topic whose model states none, or null when not set. */
+    static Integer defaultPartitions(String profileText) {
+        return Generators.settings(profileText, "strimzi").get("defaults") instanceof Map<?, ?> d
+                && d.get("partitions") instanceof Number n ? n.intValue() : null;
     }
 
     static Catalog catalog(Path path) {

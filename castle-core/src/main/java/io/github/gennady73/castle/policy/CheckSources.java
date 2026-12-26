@@ -14,9 +14,13 @@ import java.util.List;
  * @param base the model before the change (the merge request's base), so the check can see what
  *        the change removes; or null for a new model or when the caller has no base
  * @param otherModels the other services' models (for example every model in the repository), so
- *        {@code readers-approve-removal} can find who still reads a removed topic; never null
+ *        {@code readers-approve-removal} and {@code readers-approve-partitions} can find who reads
+ *        a changed topic; never null
+ * @param defaultPartitions the partition count the platform gives a topic whose model states none;
+ *        or null when the caller doesn't know it
  */
-public record CheckSources(Path modelDir, SchemaRegistry registry, CastleModel base, List<CastleModel> otherModels) {
+public record CheckSources(Path modelDir, SchemaRegistry registry, CastleModel base, List<CastleModel> otherModels,
+        Integer defaultPartitions) {
 
     public static final CheckSources NONE = new CheckSources(null, null);
 
@@ -25,6 +29,10 @@ public record CheckSources(Path modelDir, SchemaRegistry registry, CastleModel b
     }
 
     public CheckSources(Path modelDir, SchemaRegistry registry) {
-        this(modelDir, registry, null, List.of());
+        this(modelDir, registry, null, List.of(), null);
+    }
+
+    public CheckSources(Path modelDir, SchemaRegistry registry, CastleModel base, List<CastleModel> otherModels) {
+        this(modelDir, registry, base, otherModels, null);
     }
 }

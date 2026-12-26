@@ -51,11 +51,12 @@ final class CheckCommand implements Callable<Integer> {
 
     @Option(names = "--base", description = {
             "The model before the change, such as the merge request's base version. With it,",
-            "readers-approve-removal sees topics the change removes. A missing file means a new model."})
+            "the check sees topics the change removes and partition counts it changes.",
+            "A missing file means a new model."})
     Path base;
 
     @Option(names = "--readers", split = ",", description = {
-            "Other services' models (files or directories), to find who still reads a removed topic.",
+            "Other services' models (files or directories), to find who reads a removed or repartitioned topic.",
             "The model being checked is skipped."})
     List<Path> readers;
 
@@ -76,7 +77,8 @@ final class CheckCommand implements Callable<Integer> {
                     : new HttpSchemaRegistry(url, System.getenv("CASTLE_REGISTRY_USER"), System.getenv("CASTLE_REGISTRY_PASSWORD"));
             Path dir = model.toAbsolutePath().getParent();
             verdict = new Castle().check(model.toString(), Inputs.read(model), p, Inputs.catalog(catalog),
-                    new CheckSources(dir, registry, baseModel(), readerModels()));
+                    new CheckSources(dir, registry, baseModel(), readerModels(),
+                            profile == null ? null : Inputs.defaultPartitions(Inputs.read(profile))));
         } catch (ModelParseException e) {
             spec.commandLine().getErr().printf("%s:%d:%d: not valid YAML: %s%n", model, e.range().startLine(),
                     e.range().startColumn(), e.getMessage());
@@ -183,7 +185,7 @@ final class CheckCommand implements Callable<Integer> {
                 out.add(AsyncApiReader.read(YamlLoader.load(Inputs.read(file))).model());
             } catch (java.io.IOException | RuntimeException e) {
                 spec.commandLine().getErr().println("castle: warning: cannot read reader model " + file + ": "
-                        + e.getMessage() + "; its reads are not counted by readers-approve-removal");
+                        + e.getMessage() + "; its reads are not counted by readers-approve-removal or readers-approve-partitions");
             }
         }
         return out;

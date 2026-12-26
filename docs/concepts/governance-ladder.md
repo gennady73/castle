@@ -148,6 +148,13 @@ from level 4 to level 2: classification drives the `raise_if` rules and the limi
 topic without one would silently get the general limits and stay below level 4. In dev any
 allowed value passes.
 
+Three controls guard changes to existing topics and the data in them. `partitions-not-reduced`
+(level 0) fails a lower partition count, which Kafka can't apply. `readers-approve-partitions`
+(level 3) asks the reading teams before a higher one, since it changes which partition each key
+goes to. `classification-not-lowered` (level 4) asks security before a service writes data it
+read from a more sensitive topic to a less sensitive one, or lowers a topic's classification. It
+compares by the order of the profile's `classifications`, so list them least sensitive first.
+
 Limits can be tightened per classification. For each limit, a topic gets the tighter of the
 general value and its classification's value (for `minReplicas`, the higher one):
 

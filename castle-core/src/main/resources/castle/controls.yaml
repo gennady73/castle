@@ -27,6 +27,13 @@ controls:
     when: request
     description: New topics have at least the profile's minimum replicas, and min.insync.replicas below replicas.
 
+  - id: partitions-not-reduced
+    intent: shared-capacity
+    level: 0
+    by: machine
+    when: request
+    description: An existing topic keeps at least its current partitions, since Kafka can't reduce them; an increase leaves a notice that key order changes.
+
   - id: throughput-budget
     intent: shared-capacity
     level: 0
@@ -114,6 +121,13 @@ controls:
     when: request
     description: Removing a topic that another service still reads needs that reading team's approval; a team that can't approve is handed to the human:platform role.
 
+  - id: readers-approve-partitions
+    intent: access-control
+    level: 3
+    by: human:reading-team
+    when: request
+    description: Raising the partitions of a topic other services read changes which partition each key goes to, so it needs each reading team's approval; a team that can't approve is handed to the human:platform role.
+
   - id: least-privilege-acls
     intent: access-control
     level: 3
@@ -141,6 +155,13 @@ controls:
     by: human:security
     when: request
     description: Security reviews topics with a sensitive or secret classification.
+
+  - id: classification-not-lowered
+    intent: compliance
+    level: 4
+    by: human:security
+    when: request
+    description: Security approves lowering a topic's classification, and writing to a topic classified lower than one the service reads.
 
   - id: access-recertified
     intent: access-control

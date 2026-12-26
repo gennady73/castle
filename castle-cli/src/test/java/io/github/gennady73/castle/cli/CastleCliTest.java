@@ -237,6 +237,22 @@ class CastleCliTest {
     }
 
     @Test
+    void checkAndGenerateRefuseAPartitionCountBelowTheCurrentOne(@TempDir Path tmp) throws Exception {
+        Path now = tmp.resolve("orders-service.asyncapi.yaml");
+        // No count in the model: the profile's Strimzi default (3) would apply to a topic that has 12.
+        Files.writeString(now, Files.readString(Path.of(ex("orders-service.asyncapi.yaml")))
+                .replace("        partitions: 12\n", ""));
+        copySchemas(tmp);
+        out.getBuffer().setLength(0);
+        assertEquals(1, run("check", now.toString(), "--profile", ex("profile.yaml"), "--catalog", ex("catalog.json"),
+                "--offline"));
+        assertTrue(out.toString().contains("has 12 partitions and the model asks for 3"), out.toString());
+        assertEquals(1, run("generate", now.toString(), "--profile", ex("profile.yaml"), "--catalog", ex("catalog.json"),
+                "--target", "strimzi", "--out", tmp.resolve("out").toString()));
+        assertTrue(Files.notExists(tmp.resolve("out")));
+    }
+
+    @Test
     void gitlabGateReadsApprovalsAndPostsANote(@TempDir Path tmp) throws Exception {
         Path verdict = tmp.resolve("verdict.json");
         run("check", ex("warehouse-service.asyncapi.yaml"), "--profile", ex("profile.yaml"),
