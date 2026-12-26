@@ -1,0 +1,14 @@
+{
+  "name": "castle",
+  "description": "Castle, design-time governance for event streaming on Apache Kafka",
+  "owner": {
+    "name": "Castle maintainers"
+  },
+  "plugins": [
+    {
+      "name": "castle",
+      "source": "./claude-plugin",
+      "description": "Guides developers, architects, platform engineers and security through Castle requests. Reads and proposes; never approves or applies."
+    }
+  ]
+}
