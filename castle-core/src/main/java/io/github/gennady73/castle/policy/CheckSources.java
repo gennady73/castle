@@ -18,9 +18,12 @@ import java.util.List;
  *        a changed topic; never null
  * @param defaultPartitions the partition count the platform gives a topic whose model states none;
  *        or null when the caller doesn't know it
+ * @param registersSchemas whether the organization registers the model's schemas after the merge
+ *        (profile {@code generators.registry}), so schemas that can't be registered are reported
+ *        even when no registry is reachable
  */
 public record CheckSources(Path modelDir, SchemaRegistry registry, CastleModel base, List<CastleModel> otherModels,
-        Integer defaultPartitions) {
+        Integer defaultPartitions, boolean registersSchemas) {
 
     public static final CheckSources NONE = new CheckSources(null, null);
 
@@ -29,10 +32,10 @@ public record CheckSources(Path modelDir, SchemaRegistry registry, CastleModel b
     }
 
     public CheckSources(Path modelDir, SchemaRegistry registry) {
-        this(modelDir, registry, null, List.of(), null);
+        this(modelDir, registry, null, List.of(), null, false);
     }
 
     public CheckSources(Path modelDir, SchemaRegistry registry, CastleModel base, List<CastleModel> otherModels) {
-        this(modelDir, registry, base, otherModels, null);
+        this(modelDir, registry, base, otherModels, null, false);
     }
 }

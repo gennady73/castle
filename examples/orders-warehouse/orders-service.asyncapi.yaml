@@ -19,6 +19,9 @@ channels:
           retention.ms: 604800000
     messages:
       orderCreated:
+        bindings:
+          kafka:
+            key: { type: string, description: The orderId. Events of one order stay in order. }
         payload:
           schemaFormat: application/vnd.apache.avro;version=1.9.0
           schema:

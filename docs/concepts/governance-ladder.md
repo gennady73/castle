@@ -155,6 +155,9 @@ goes to. `classification-not-lowered` (level 4) asks security before a service w
 read from a more sensitive topic to a less sensitive one, or lowers a topic's classification. It
 compares by the order of the profile's `classifications`, so list them least sensitive first.
 
+`message-key-declared` (level 2) leaves a notice when a topic with several partitions has a
+message without a declared key; see [the model](model.md).
+
 Limits can be tightened per classification. For each limit, a topic gets the tighter of the
 general value and its classification's value (for `minReplicas`, the higher one):
 

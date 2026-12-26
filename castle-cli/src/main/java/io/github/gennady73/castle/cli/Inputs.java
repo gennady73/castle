@@ -39,6 +39,11 @@ final class Inputs {
                 && d.get("partitions") instanceof Number n ? n.intValue() : null;
     }
 
+    /** Whether the profile sets up the registry generator, which registers schemas after the merge. */
+    static boolean registersSchemas(String profileText) {
+        return Generators.settings(profileText, "registry").get("url") != null;
+    }
+
     static Catalog catalog(Path path) {
         return path == null ? Catalog.EMPTY : Catalog.fromJson(read(path));
     }

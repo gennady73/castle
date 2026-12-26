@@ -33,6 +33,12 @@ them: `bindings.kafka.partitions`, `.replicas` and `.topicConfiguration` (for ex
 `retention.ms`, or `cleanup.policy: [delete, compact]`). Castle's own fields carry only
 governance facts that AsyncAPI has no place for.
 
+The message key uses AsyncAPI's standard field too: `bindings.kafka.key` on the message, a schema.
+The key picks the partition, so it decides which messages readers see in order. On a topic with
+several partitions, `castle check` leaves a notice when a message declares none
+(`message-key-declared`, from level 2). When order doesn't matter, say so with
+`key: { type: 'null' }`.
+
 The exact schema will be published as a JSON Schema, which also drives code
 completion. See [Editor and preview](editor-and-preview.md).
 

@@ -90,6 +90,13 @@ controls:
     when: request
     description: Every new topic states its purpose, and every message has a payload schema.
 
+  - id: message-key-declared
+    intent: purpose
+    level: 2
+    by: machine
+    when: request
+    description: Messages on a topic with several partitions declare their Kafka key, which decides the order readers see. A missing key only leaves a notice.
+
   - id: schema-compatible
     intent: purpose
     level: 2

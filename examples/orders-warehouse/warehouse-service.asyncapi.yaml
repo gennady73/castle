@@ -24,6 +24,9 @@ channels:
         partitions: 6
     messages:
       stockReserved:
+        bindings:
+          kafka:
+            key: { type: string, description: The orderId. Events of one order stay in order. }
         payload:
           type: object
           properties:

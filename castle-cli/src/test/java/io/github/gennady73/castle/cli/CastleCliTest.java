@@ -253,6 +253,19 @@ class CastleCliTest {
     }
 
     @Test
+    void checkRefusesSeveralEventTypesThatGenerateWouldRefuse(@TempDir Path tmp) throws Exception {
+        Path now = tmp.resolve("orders-service.asyncapi.yaml");
+        String orders = Files.readString(Path.of(ex("orders-service.asyncapi.yaml")));
+        Files.writeString(now, orders.replace("\noperations:",
+                "\n      orderCancelled:\n        payload: { type: object }\noperations:"));
+        copySchemas(tmp);
+        out.getBuffer().setLength(0);
+        assertEquals(1, run("check", now.toString(), "--profile", ex("profile.yaml"), "--catalog", ex("catalog.json"),
+                "--offline"));
+        assertTrue(out.toString().contains("holds one schema"), out.toString());
+    }
+
+    @Test
     void gitlabGateReadsApprovalsAndPostsANote(@TempDir Path tmp) throws Exception {
         Path verdict = tmp.resolve("verdict.json");
         run("check", ex("warehouse-service.asyncapi.yaml"), "--profile", ex("profile.yaml"),

@@ -98,7 +98,9 @@ unreachable registry, 408, 429 or 5xx is retried twice. Tested against Apicurio 
 OpenShift: registration, a no-op repeat, 409 on an incompatible Avro change, version 2 on a
 compatible one, all under the `restricted-v2` SCC.
 Registering the same schema again changes nothing. A channel with more than one message payload
-is refused, because one subject holds one schema; give each message type its own topic.
+is refused, because one subject holds one schema; give each message type its own topic. When the
+profile sets `generators.registry.url`, `castle check` reports this too, along with a schema file it
+can't read, even without a reachable registry.
 
 ```yaml
 profile:
