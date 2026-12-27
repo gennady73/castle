@@ -1,0 +1,11 @@
+{
+  "name": "castle",
+  "description": "Guides developers, architects, platform engineers and security through Castle requests. Reads and proposes; never approves or applies.",
+  "author": {
+    "name": "Castle maintainers"
+  },
+  "homepage": "https://github.com/gennady73/castle/tree/main/claude-plugin",
+  "repository": "https://github.com/gennady73/castle",
+  "license": "Apache-2.0",
+  "keywords": ["kafka", "asyncapi", "governance", "gitops"]
+}
