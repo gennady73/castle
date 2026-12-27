@@ -23,7 +23,7 @@ profile:
     # teamBudgets: { team-orders: 52428800 }
   # defaults:
   #   rates: { messagesPerSecond: 10, avgMessageBytes: 1024 }   # assumed below level 3 when a model declares none
-  classifications: [public, internal, sensitive, secret]
+  classifications: [public, internal, sensitive, secret]   # least sensitive first (classification-not-lowered)
   securityReviewClassifications: [sensitive, secret]
   environments: [dev, test, prod]
   naming:                         # templates; a name passes when it matches any one (docs/concepts/naming.md)
@@ -38,7 +38,7 @@ profile:
   roles:
     human:data-owner: owner-team          # the team that owns the topic in question
     human:security: team:security-reviewers
-    # human:platform: team:platform-team  # approves for a reading team that can't (readers-approve-removal)
+    # human:platform: team:platform-team  # approves for a reading team that can't (readers-approve-*)
   generators:
     strimzi:
       cluster: my-cluster                  # strimzi.io/cluster label

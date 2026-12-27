@@ -8,6 +8,7 @@ import io.github.gennady73.castle.generate.Generators;
 import io.github.gennady73.castle.model.AsyncApiReader;
 import io.github.gennady73.castle.model.ModelDocument;
 import io.github.gennady73.castle.model.YamlLoader;
+import io.github.gennady73.castle.policy.CheckSources;
 import io.github.gennady73.castle.policy.Verdict;
 import java.io.PrintWriter;
 import java.nio.file.Path;
@@ -78,7 +79,8 @@ final class GenerateCommand implements Callable<Integer> {
         String profileText = Inputs.read(profile);
         Catalog cat = Inputs.catalog(catalog);
         var parsedProfile = Inputs.profile(profile);
-        Verdict verdict = new Castle().check(model.toString(), text, parsedProfile, cat);
+        Verdict verdict = new Castle().check(model.toString(), text, parsedProfile, cat,
+                new CheckSources(null, null, null, List.of(), Inputs.defaultPartitions(profileText)));
         if (verdict.verdict() == Verdict.Outcome.FAIL) {
             err.println("castle: " + model + " fails the check, so nothing was generated. Run castle check for details.");
             err.flush();

@@ -54,7 +54,8 @@ A topic the pull request removes while another service still reads it needs that
 team's approval (`readers-approve-removal`). The action reads the model and the models under
 `reader-models` (default: the model's own directory) on the pull request's base commit, and the
 pull request's own models. A reading team that can't approve goes to the profile's
-`human:platform` role.
+`human:platform` role. From level 3, raising the partitions of a topic other services read needs
+the same approval (`readers-approve-partitions`); a lower count fails the check at every level.
 
 ## What decides
 
