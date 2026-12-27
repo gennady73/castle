@@ -41,7 +41,9 @@ public record CastleModel(
             String pointer) {
     }
 
-    public record Message(String id, String schemaFormat, String schemaRef, boolean hasPayload, String pointer) {
+    /** @param hasKey whether the message, or one of its traits, sets the standard {@code bindings.kafka.key} */
+    public record Message(String id, String schemaFormat, String schemaRef, boolean hasPayload, boolean hasKey,
+            String pointer) {
     }
 
     public record Operation(

@@ -178,6 +178,7 @@ public final class PolicyEngine {
                 return ctx.model.hash();
             }
             case "purpose-and-schema" -> purposeAndSchema(ctx, out);
+            case "message-key-declared" -> messageKeyDeclared(ctx);
             case "classification-declared" -> classificationDeclared(ctx, out);
             case "replication-floor" -> replicationFloor(ctx, out);
             case "partitions-not-reduced" -> partitionsNotReduced(ctx, out);
@@ -485,6 +486,10 @@ public final class PolicyEngine {
         boolean writes = ctx.model.operations().stream().anyMatch(CastleModel.Operation::isSend);
         SchemaRegistry registry = ctx.sources.registry();
         if (registry == null) {
+            if (ctx.sources.registersSchemas()) {
+                // The registration after the merge would stop on these, so say it now.
+                addProblems(ctx, out, Subjects.of(ctx.model, ctx.doc, ctx.catalog, ctx.sources.modelDir()));
+            }
             if (writes && ctx.profile.registryUrl() != null && ctx.level >= SCHEMA_COMPATIBLE_LEVEL) {
                 ctx.notices.add("schema-compatible not checked: the profile names a registry, but this check ran "
                         + "without it (offline)");
@@ -492,9 +497,7 @@ public final class PolicyEngine {
             return SKIPPED;
         }
         Subjects.Result found = Subjects.of(ctx.model, ctx.doc, ctx.catalog, ctx.sources.modelDir());
-        for (Subjects.Problem p : found.problems()) {
-            out.add(new Finding(p.message(), p.pointer(), ctx.doc.rangeOf(p.pointer())));
-        }
+        addProblems(ctx, out, found);
         if (found.subjects().isEmpty()) {
             return SKIPPED;
         }
@@ -513,6 +516,12 @@ public final class PolicyEngine {
             }
         }
         return evidence.substring(0, evidence.length() - 2);
+    }
+
+    private static void addProblems(Context ctx, List<Finding> out, Subjects.Result found) {
+        for (Subjects.Problem p : found.problems()) {
+            out.add(new Finding(p.message(), p.pointer(), ctx.doc.rangeOf(p.pointer())));
+        }
     }
 
     private static Double asDouble(Object v) {
@@ -750,6 +759,29 @@ public final class PolicyEngine {
                     out.add(new Finding("Message '" + m.id() + "' on '" + ch.address() + "' has no payload schema",
                             m.pointer(), ctx.doc.rangeOf(m.pointer())));
                 }
+            }
+        }
+    }
+
+    /**
+     * Kafka keeps order only within a partition, and the key picks the partition. On a topic with
+     * several partitions, a message without the standard {@code bindings.kafka.key} leaves readers
+     * guessing which messages stay in order. Only a notice: some topics need no order, and
+     * {@code key: {type: 'null'}} says so.
+     */
+    private static void messageKeyDeclared(Context ctx) {
+        Set<String> written = topicsWritten(ctx.model, ctx.catalog);
+        for (CastleModel.Channel ch : ctx.model.channels()) {
+            Long partitions = partitionsOf(ctx, ch);
+            if (!written.contains(ch.address()) || partitions == null || partitions < 2) {
+                continue;
+            }
+            List<String> without = ch.messages().stream().filter(m -> !m.hasKey()).map(CastleModel.Message::id).toList();
+            if (!without.isEmpty()) {
+                ctx.notices.add("Topic '" + ch.address() + "' has " + partitions + " partitions, and "
+                        + String.join(", ", without) + (without.size() == 1 ? " declares" : " declare")
+                        + " no bindings.kafka.key, so readers can't tell which messages stay in order. Declare the key,"
+                        + " or { type: 'null' } when order doesn't matter");
             }
         }
     }

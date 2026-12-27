@@ -80,7 +80,7 @@ final class GenerateCommand implements Callable<Integer> {
         Catalog cat = Inputs.catalog(catalog);
         var parsedProfile = Inputs.profile(profile);
         Verdict verdict = new Castle().check(model.toString(), text, parsedProfile, cat,
-                new CheckSources(null, null, null, List.of(), Inputs.defaultPartitions(profileText)));
+                new CheckSources(null, null, null, List.of(), Inputs.defaultPartitions(profileText), false));
         if (verdict.verdict() == Verdict.Outcome.FAIL) {
             err.println("castle: " + model + " fails the check, so nothing was generated. Run castle check for details.");
             err.flush();

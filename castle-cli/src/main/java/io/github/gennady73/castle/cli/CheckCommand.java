@@ -78,7 +78,8 @@ final class CheckCommand implements Callable<Integer> {
             Path dir = model.toAbsolutePath().getParent();
             verdict = new Castle().check(model.toString(), Inputs.read(model), p, Inputs.catalog(catalog),
                     new CheckSources(dir, registry, baseModel(), readerModels(),
-                            profile == null ? null : Inputs.defaultPartitions(Inputs.read(profile))));
+                            profile == null ? null : Inputs.defaultPartitions(Inputs.read(profile)),
+                            profile != null && Inputs.registersSchemas(Inputs.read(profile))));
         } catch (ModelParseException e) {
             spec.commandLine().getErr().printf("%s:%d:%d: not valid YAML: %s%n", model, e.range().startLine(),
                     e.range().startColumn(), e.getMessage());

@@ -720,7 +720,7 @@ class PolicyEngineTest {
     private Verdict checkPartitions(String model, String base, Integer defaults, String... others) {
         return castle.check("model.yaml", model, profile, catalog,
                 new io.github.gennady73.castle.policy.CheckSources(null, null, base == null ? null : model(base),
-                        java.util.Arrays.stream(others).map(PolicyEngineTest::model).toList(), defaults));
+                        java.util.Arrays.stream(others).map(PolicyEngineTest::model).toList(), defaults, false));
     }
 
     private static String ordersWithPartitions(int n) {
@@ -856,5 +856,70 @@ class PolicyEngineTest {
         Verdict v = castle.check("model.yaml", Fixtures.warehouse(), profile, c);
         assertEquals(1, lowered(v).size());
         assertTrue(lowered(v).get(0).reason().endsWith("(no classification)"), lowered(v).get(0).reason());
+    }
+
+    // ------------------------------------------------------------- message-key-declared
+
+    private static final String KEY = "        bindings:\n          kafka:\n"
+            + "            key: { type: string, description: The orderId. Events of one order stay in order. }\n";
+
+    private static List<String> keyNotices(Verdict v) {
+        return v.notices().stream().filter(n -> n.contains("bindings.kafka.key")).toList();
+    }
+
+    private static String without(String text, String part) {
+        assertTrue(text.contains(part), part);
+        return text.replace(part, "");
+    }
+
+    @Test
+    void aMissingKeyOnSeveralPartitionsLeavesANotice() {
+        assertTrue(keyNotices(check(Fixtures.orders())).isEmpty());
+        Verdict v = check(without(Fixtures.orders(), KEY));
+        assertEquals(Verdict.Outcome.PASS, v.verdict());
+        assertEquals(1, keyNotices(v).size());
+        assertTrue(keyNotices(v).get(0).contains("'orders.order-created.v1' has 12 partitions, and orderCreated declares"),
+                keyNotices(v).toString());
+    }
+
+    @Test
+    void onePartitionAnExplicitNullKeyAndTopicsOnlyReadNeedNoKey() {
+        String one = without(Fixtures.warehouse(), KEY).replace("partitions: 6", "partitions: 1");
+        assertTrue(keyNotices(check(one)).isEmpty(), "one partition keeps everything in order");
+        assertTrue(keyNotices(check(Fixtures.orders().replace("key: { type: string", "key: { type: 'null'"))).isEmpty());
+        // Warehouse reads order-created without a key in its own copy; the owner's model declares it.
+        assertTrue(keyNotices(check(Fixtures.warehouse())).isEmpty());
+    }
+
+    @Test
+    void aKeyMayComeFromAMessageOrTraitReference() {
+        String noKey = without(Fixtures.orders(), KEY);
+        String trait = noKey.replace("      orderCreated:\n        payload:",
+                "      orderCreated:\n        traits: [ { $ref: '#/components/messageTraits/keyed' } ]\n        payload:")
+                + "\ncomponents:\n  messageTraits:\n    keyed:\n      bindings: { kafka: { key: { type: string } } }\n";
+        assertNotEquals(noKey, trait);
+        assertTrue(keyNotices(check(trait)).isEmpty(), keyNotices(check(trait)).toString());
+        String broken = trait.replace("messageTraits/keyed'", "messageTraits/nowhere'");
+        assertEquals(1, keyNotices(check(broken)).size());
+    }
+
+    // ------------------------------------------------------------- schemas that can't be registered
+
+    @Test
+    void severalEventTypesOnOneTopicFailWithoutARegistryWhenSchemasAreRegistered() {
+        String two = Fixtures.orders().replace("\noperations:",
+                "\n      orderCancelled:\n        payload: { type: object }\noperations:");
+        assertNotEquals(Fixtures.orders(), two);
+        for (boolean registers : List.of(true, false)) {
+            Verdict v = castle.check("model.yaml", two, profile, catalog,
+                    new io.github.gennady73.castle.policy.CheckSources(Fixtures.EXAMPLE, null, null, List.of(), null, registers));
+            Verdict.ControlResult c = control(v, "schema-compatible").orElseThrow();
+            if (registers) {
+                assertEquals(Verdict.Status.FAIL, c.status());
+                assertTrue(c.findings().get(0).message().contains("Give each message type its own topic"));
+            } else {
+                assertEquals(Verdict.Status.NOT_APPLICABLE, c.status());
+            }
+        }
     }
 }

@@ -110,8 +110,8 @@ class RegistryGeneratorTest {
     @Test
     void oneSchemaPerSubject() throws Exception {
         String model = Files.readString(EX.resolve("warehouse-service.asyncapi.yaml")).replace(
-                "      stockReserved:\n        payload:",
-                "      other:\n        payload: { type: string }\n      stockReserved:\n        payload:");
+                "      stockReserved:\n",
+                "      other:\n        payload: { type: string }\n      stockReserved:\n");
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> GEN.generate(input(model, exampleSettings())));
         assertTrue(e.getMessage().contains("holds one schema"), e.getMessage());

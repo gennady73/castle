@@ -160,7 +160,31 @@ public final class AsyncApiReader {
                 schemaRef = s;
             }
         }
-        return new CastleModel.Message(id, schemaFormat, schemaRef, payload != null, pointer);
+        return new CastleModel.Message(id, schemaFormat, schemaRef, payload != null, hasKey(msg), pointer);
+    }
+
+    private boolean hasKey(Map<String, Object> msg) {
+        if (msg.get("bindings") instanceof Map<?, ?> b && resolve(b).get("kafka") instanceof Map<?, ?> kafka
+                && kafka.get("key") != null) {
+            return true;
+        }
+        return msg.get("traits") instanceof List<?> traits && traits.stream()
+                .anyMatch(t -> t instanceof Map<?, ?> trait && hasKey(withoutTraits(resolve(trait))));
+    }
+
+    /** The object itself, or what its local {@code $ref} points at; empty when that does not resolve. */
+    private Map<String, Object> resolve(Map<?, ?> raw) {
+        if (raw.get("$ref") instanceof String ref) {
+            return ref.startsWith("#") && doc.at(ref.substring(1)) instanceof Map<?, ?> target ? castMap(target) : Map.of();
+        }
+        return castMap(raw);
+    }
+
+    /** A trait has no traits of its own in AsyncAPI; dropping them also stops a reference loop. */
+    private static Map<String, Object> withoutTraits(Map<String, Object> trait) {
+        Map<String, Object> out = new LinkedHashMap<>(trait);
+        out.remove("traits");
+        return out;
     }
 
     private CastleModel.Operation readOperation(String id, Object raw, Map<String, Object> channelMap) {

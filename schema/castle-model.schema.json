@@ -119,7 +119,22 @@
             "type": "object",
             "properties": {
               "$ref": { "type": "string" },
-              "payload": { "type": "object" }
+              "payload": { "type": "object" },
+              "bindings": {
+                "type": "object",
+                "properties": {
+                  "kafka": {
+                    "type": "object",
+                    "description": "Standard AsyncAPI Kafka message binding. Castle reads whether a key is declared.",
+                    "properties": {
+                      "key": {
+                        "type": "object",
+                        "description": "Schema of the message key, which picks the partition and so the order. Use { type: 'null' } when order doesn't matter."
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         }
