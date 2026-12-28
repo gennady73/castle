@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/gennady73/castle/schema/castle-evidence.schema.json",
+  "title": "Castle trial evidence",
+  "description": "Output of a trial run (ADR 0017): the thresholds and negative tests checked against what the run measured, tied to the model, profile and plan hashes. Approvers decide from it, and the approval gate reads it for trial-run. Stability: provisional within 0.x.",
+  "type": "object",
+  "required": ["castleVersion", "modelHash", "runId", "outcome", "checks"],
+  "additionalProperties": false,
+  "definitions": {
+    "hash": { "type": ["string", "null"], "pattern": "^sha256:" }
+  },
+  "properties": {
+    "castleVersion": { "type": "string" },
+    "model": { "type": ["string", "null"], "description": "Model name, usually its file name." },
+    "modelHash": { "$ref": "#/definitions/hash", "description": "The model version the evidence is for. Evidence for another hash does not count." },
+    "profileHash": { "$ref": "#/definitions/hash", "description": "The rules the thresholds came from." },
+    "planHash": { "$ref": "#/definitions/hash", "description": "The trial plan that was run." },
+    "runId": { "type": "string", "description": "Identifies the run, for the approvals note." },
+    "tier": { "type": ["string", "null"], "description": "The trial tier the run used." },
+    "startedAt": { "type": ["string", "null"], "format": "date-time" },
+    "finishedAt": { "type": ["string", "null"], "format": "date-time" },
+    "outcome": { "enum": ["PASS", "FAIL"], "description": "FAIL blocks the merge at any level." },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "kind": { "type": "string", "description": "The metric, or NEGATIVE for an access test." },
+          "subject": { "type": ["string", "null"], "description": "The producer, consumer or topic checked." },
+          "expected": { "type": ["string", "null"], "description": "The condition, such as >= 570 msg/s or denied." },
+          "actual": { "type": ["string", "null"], "description": "What the run measured." },
+          "status": { "enum": ["PASS", "FAIL", "MISSING"], "description": "MISSING: no measurement, which counts as a failure." },
+          "source": { "type": ["string", "null"], "description": "Where the threshold came from: the model or the profile." }
+        }
+      }
+    },
+    "notes": { "type": ["array", "null"], "items": { "type": "string" } }
+  }
+}

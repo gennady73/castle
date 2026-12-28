@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/gennady73/castle/schema/castle-approval-result.schema.json",
+  "title": "Castle approval result",
+  "description": "Output of castle approvals --format json and of the forge gates: whether a merge request may be merged. Exit codes: 0 MERGEABLE, 3 WAITING, 1 BLOCKED, 2 bad input. Stability: stable within 0.x only; fields may be added.",
+  "type": "object",
+  "required": ["outcome", "items", "messages"],
+  "additionalProperties": false,
+  "properties": {
+    "outcome": {
+      "enum": ["MERGEABLE", "WAITING", "BLOCKED"],
+      "description": "BLOCKED: the check failed, or the approvals belong to another model version."
+    },
+    "modelHash": { "type": ["string", "null"], "pattern": "^sha256:" },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["control", "team"],
+        "additionalProperties": false,
+        "properties": {
+          "control": { "type": "string" },
+          "team": { "type": ["string", "null"] },
+          "reason": { "type": ["string", "null"] },
+          "satisfiedBy": { "type": ["string", "null"], "description": "Login that satisfied it, or null while missing." }
+        }
+      }
+    },
+    "messages": { "type": "array", "items": { "type": "string" } }
+  }
+}

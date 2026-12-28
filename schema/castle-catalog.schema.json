@@ -1,0 +1,176 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/gennady73/castle/schema/castle-catalog.schema.json",
+  "title": "Castle catalog snapshot",
+  "description": "catalog.json, written by castle catalog build and read by every check: what already exists. Castle ignores unknown fields. Stability: provisional within 0.x.",
+  "type": "object",
+  "properties": {
+    "generatedAt": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "Left out of the content hash."
+    },
+    "environment": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Environment the catalog describes, from catalog-sources.yaml."
+    },
+    "teams": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Team id, used in x-castle-owner and in profile roles."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display name."
+          },
+          "prefixes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Topic name prefixes the team owns."
+          },
+          "members": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Forge logins; compared case-insensitively."
+          }
+        }
+      },
+      "description": "Teams with their topic prefixes and members."
+    },
+    "topics": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Kafka topic name."
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Catalog team id."
+          },
+          "partitions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Partition count."
+          },
+          "classification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Data classification, one of the profile's classifications."
+          },
+          "peakBytesPerSecond": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Declared peak write load, from the castle.io/peak-bytes-per-second annotation."
+          }
+        }
+      },
+      "description": "Topics that already exist."
+    },
+    "subjects": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Schema registry subjects that already exist."
+    },
+    "warnings": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Problems found while building the catalog."
+    },
+    "breakGlass": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Override id, for example an incident number."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the override was needed."
+          },
+          "approvedBy": {
+            "type": "string",
+            "description": "Who approved it."
+          },
+          "expires": {
+            "type": "string",
+            "format": "date",
+            "description": "Date after which it is ignored."
+          },
+          "affects": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "team:<id>, topic:<name> or subject:<name>."
+          }
+        }
+      },
+      "description": "Active break-glass overrides. Every verdict that uses this catalog shows a notice."
+    }
+  }
+}

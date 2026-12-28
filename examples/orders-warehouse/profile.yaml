@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../schema/castle-profile.schema.json
 # Example organization profile. Each organization edits only this file.
 profile:
   default: 1

@@ -1,0 +1,95 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/gennady73/castle/schema/castle-catalog-sources.schema.json",
+  "title": "Castle catalog sources",
+  "description": "catalog-sources.yaml: how castle catalog build assembles catalog.json (ADR 0009). Relative paths resolve from this file's folder. Tokens are read from the environment variables named in tokenEnv, never from this file. Stability: provisional within 0.x.",
+  "type": "object",
+  "required": ["teams"],
+  "additionalProperties": false,
+  "definitions": {
+    "tokenEnv": { "type": "string", "description": "Name of the environment variable holding the token.", "examples": ["CASTLE_CATALOG_TOKEN"] }
+  },
+  "properties": {
+    "environment": { "type": "string", "description": "Environment this catalog describes, copied into catalog.json." },
+    "teams": {
+      "type": "object",
+      "required": ["file"],
+      "additionalProperties": false,
+      "properties": { "file": { "type": "string", "description": "Path to teams.yaml." } }
+    },
+    "members": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gitlab": {
+          "type": "object",
+          "required": ["url"],
+          "additionalProperties": false,
+          "description": "Members of each team's GitLab group, inherited ones included. Works on GitLab Free.",
+          "properties": { "url": { "type": "string" }, "tokenEnv": { "$ref": "#/definitions/tokenEnv" } }
+        },
+        "github": {
+          "type": "object",
+          "required": ["org"],
+          "additionalProperties": false,
+          "description": "Members of each team's GitHub team.",
+          "properties": {
+            "org": { "type": "string" },
+            "api": { "type": "string", "description": "API root. Default https://api.github.com." },
+            "tokenEnv": { "$ref": "#/definitions/tokenEnv" }
+          }
+        }
+      }
+    },
+    "topics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "strimzi": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "KafkaTopic resources in Git.",
+          "properties": {
+            "paths": { "type": "array", "items": { "type": "string" }, "description": "Local folders with KafkaTopic files." },
+            "gitlab": {
+              "type": "object",
+              "required": ["url", "path"],
+              "additionalProperties": false,
+              "description": "KafkaTopic files read from GitLab projects. Needs group or projects.",
+              "properties": {
+                "url": { "type": "string" },
+                "path": { "type": "string", "description": "Folder inside each project." },
+                "group": { "type": "string" },
+                "projects": { "type": "array", "items": { "type": "string" } },
+                "tokenEnv": { "$ref": "#/definitions/tokenEnv" }
+              }
+            },
+            "ownerLabel": { "type": "string", "description": "Default castle.io/owner." },
+            "classificationLabel": { "type": "string", "description": "Default castle.io/classification." }
+          }
+        }
+      }
+    },
+    "subjects": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "registry": {
+          "type": "object",
+          "required": ["url"],
+          "additionalProperties": false,
+          "properties": { "url": { "type": "string", "description": "Confluent-compatible API root; /subjects is read." } }
+        },
+        "list": { "type": "array", "items": { "type": "string" }, "description": "Static subjects, the offline stand-in for a registry." }
+      }
+    },
+    "breakGlass": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string", "description": "Path to the break-glass file; absent unless there is an emergency." },
+        "maxDays": { "type": "integer", "minimum": 1, "description": "How far ahead an override may expire. Default 7." }
+      }
+    }
+  }
+}
