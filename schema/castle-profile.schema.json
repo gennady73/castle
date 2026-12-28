@@ -205,6 +205,73 @@
             }
           }
         },
+        "trial": {
+          "type": "object",
+          "description": "Trial-run settings (ADR 0017). Thresholds a model does not set come from here.",
+          "additionalProperties": false,
+          "properties": {
+            "required": {
+              "type": "boolean",
+              "description": "Whether approvals need passing trial evidence from level 3 (trial-run). Off while phase 3 rolls out.",
+              "default": false
+            },
+            "durationSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600,
+              "description": "How long the load runs. Must be longer than warmupSeconds.",
+              "default": 60
+            },
+            "warmupSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 600,
+              "description": "First seconds of the load, left out of the latency percentiles.",
+              "default": 10
+            },
+            "minThroughputRatio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Share of the target rate a producer must reach.",
+              "default": 0.95
+            },
+            "maxProduceP99Ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600000,
+              "description": "p99 of send to broker acknowledgement, in milliseconds.",
+              "default": 200
+            },
+            "maxEndToEndP99Ms": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600000,
+              "description": "p99 of send to receipt by a consumer, in milliseconds.",
+              "default": 1000
+            },
+            "maxErrorRate": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Failed sends as a share of all sends.",
+              "default": 0
+            },
+            "maxConsumerLag": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Lag limit for consumers whose operation sets no maxConsumerLag.",
+              "default": 10000
+            },
+            "feedMessagesPerSecond": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 1000000,
+              "description": "Rate of the synthetic producer for topics the model only reads.",
+              "default": 10
+            }
+          }
+        },
         "diagram": {
           "type": "object",
           "additionalProperties": false,

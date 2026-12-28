@@ -3,8 +3,8 @@
 
 # Data formats
 
-The JSON files Castle reads and writes between steps: the catalog snapshot, the verdict, and
-the approvals in and out. Castle ignores fields it does not know when reading.
+The JSON files Castle reads and writes between steps: the catalog snapshot, the verdict, the
+approvals in and out, and trial evidence. Castle ignores fields it does not know when reading.
 
 ## catalog.json
 
@@ -103,3 +103,31 @@ Output of castle approvals --format json and of the forge gates: whether a merge
 | `items[].reason` | string |  |  |
 | `items[].satisfiedBy` | string |  | Login that satisfied it, or null while missing. |
 | `messages` | list of string | yes |  |
+
+## evidence.json
+
+Schema: [`schema/castle-evidence.schema.json`](../../schema/castle-evidence.schema.json)
+
+Output of a trial run (ADR 0017): the thresholds and negative tests checked against what the run measured, tied to the model, profile and plan hashes. Approvers decide from it, and the approval gate reads it for trial-run. Stability: provisional within 0.x.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `castleVersion` | string | yes |  |
+| `model` | string |  | Model name, usually its file name. |
+| `modelHash` | string | yes | The model version the evidence is for. Evidence for another hash does not count. |
+| `profileHash` | string |  | The rules the thresholds came from. |
+| `planHash` | string |  | The trial plan that was run. |
+| `runId` | string | yes | Identifies the run, for the approvals note. |
+| `tier` | string |  | The trial tier the run used. |
+| `startedAt` | string |  |  |
+| `finishedAt` | string |  |  |
+| `outcome` | one of `PASS`, `FAIL` | yes | FAIL blocks the merge at any level. |
+| `checks` | list of object | yes |  |
+| `checks[].id` | string | yes |  |
+| `checks[].kind` | string | yes | The metric, or NEGATIVE for an access test. |
+| `checks[].subject` | string |  | The producer, consumer or topic checked. |
+| `checks[].expected` | string |  | The condition, such as >= 570 msg/s or denied. |
+| `checks[].actual` | string |  | What the run measured. |
+| `checks[].status` | one of `PASS`, `FAIL`, `MISSING` | yes | MISSING: no measurement, which counts as a failure. |
+| `checks[].source` | string |  | Where the threshold came from: the model or the profile. |
+| `notes` | list of string |  |  |

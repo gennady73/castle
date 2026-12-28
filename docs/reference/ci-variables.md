@@ -38,6 +38,7 @@ service project ([Securing the rules](../securing-the-rules.md)).
 | `CASTLE_ASYNCAPI_VALIDATE` | `true` | Run `castle-validate`, the official AsyncAPI CLI, on the model first. |
 | `CASTLE_ASYNCAPI_IMAGE` | `node:22` | Image of `castle-validate`. Air-gapped: an image with the AsyncAPI CLI installed. |
 | `CASTLE_ASYNCAPI` | `npx --yes @asyncapi/cli@6.3.1` | Command that runs the AsyncAPI CLI. Air-gapped: `asyncapi`. |
+| `CASTLE_READER_MODELS` | empty | Directory of models that may read the changed model's topics, compared on the merge request's base commit and in the merge request. A removed topic needs each reading team's approval (`readers-approve-removal`). Empty means the changed model's own directory. |
 | `CASTLE_GENERATED_DIR` | empty | Directory with the generated resources the merge request carries (ADR 0013); each target under `<dir>/<target>`. Empty skips `castle-generated`. |
 | `CASTLE_GENERATE_TARGETS` | `strimzi` | Space-separated generator targets `castle-generated` compares. |
 | `CASTLE_GITLAB_TOKEN` | none | Project access token, `api` scope, Developer role. Used for notes, approvals, the gate, the sweep and issues. Masked. |
@@ -95,6 +96,7 @@ The Jira connection itself is set with the environment variables below.
 | `CASTLE_CONFLUENCE_URL` | `confluence` publisher | Confluence site, when the publish entry has no `url`. |
 | `CASTLE_CONFLUENCE_USER` | `confluence` publisher | Atlassian account email. |
 | `CASTLE_CONFLUENCE_TOKEN` | `confluence` publisher | Atlassian API token. Masked. |
+| `CASTLE_TRIAL_TIER` | `castle trial run` | Name of the trial tier recorded in the evidence, when `--tier` is not given. Default: the bootstrap address. |
 | `CASTLE_JIRA_URL` | `castle jira ...` | Jira site. |
 | `CASTLE_JIRA_PROJECT` | `castle jira ...` | Jira project key. |
 | `CASTLE_JIRA_USER` | `castle jira ...` | Atlassian account email. |
@@ -126,6 +128,7 @@ between the markers.
 | `asyncapi-cli-version` | `6.3.1` | Version of @asyncapi/cli used for validation. |
 | `generated-dir` | empty | Directory with the generated resources the pull request carries (ADR 0013); each target under <dir>/<target>. Empty skips the check. |
 | `generate-targets` | `strimzi` | Space-separated generator targets to compare. |
+| `reader-models` | empty | Directory of the services' models, read on the pull request's base commit and in its checkout, to find who still reads a topic the change removes (readers-approve-removal). Empty means the model's own directory. |
 | `comment` | `true` | Post and update the report and approvals comments ("true" or "false"). |
 | `token` | `${{ github.token }}` | Token that can read pull requests and write issue comments. |
 <!-- github-inputs:end -->

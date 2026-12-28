@@ -8,7 +8,7 @@ when a generated page no longer matches its source, so they can't drift.
 |---|---|---|
 | [CLI](cli.md) | Every `castle` command, its options and exit codes | Generated from the picocli commands |
 | [Configuration files](config-files.md) | `profile.yaml`, `teams.yaml`, `catalog-sources.yaml`, break-glass overrides | Generated from `schema/` |
-| [Data formats](data-formats.md) | `catalog.json`, `verdict.json`, approvals in and out | Generated from `schema/` |
+| [Data formats](data-formats.md) | `catalog.json`, `verdict.json`, approvals in and out, trial evidence | Generated from `schema/` |
 | [CI variables](ci-variables.md) | Every `CASTLE_*` variable and the GitHub action's inputs | Written by hand, checked for coverage; inputs generated |
 | Core API (Javadoc) | `io.github.gennady73.castle.Castle` and the types it returns | `./mvnw -pl castle-core javadoc:javadoc`, then open `castle-core/target/reports/apidocs/index.html` |
 | [Model](../concepts/model.md) | AsyncAPI 3 with `x-castle-*` extensions | `schema/castle-model.schema.json` |
@@ -36,6 +36,7 @@ release and is listed in its release notes.
 | `verdict.json` | [`castle-verdict.schema.json`](../../schema/castle-verdict.schema.json) | Stable within 0.x, additions only |
 | Approvals in | [`castle-approvals.schema.json`](../../schema/castle-approvals.schema.json) | Stable within 0.x, additions only |
 | Approval result | [`castle-approval-result.schema.json`](../../schema/castle-approval-result.schema.json) | Stable within 0.x, additions only |
+| Trial evidence | [`castle-evidence.schema.json`](../../schema/castle-evidence.schema.json) | Provisional (ADR 0017) |
 | CLI commands and exit codes | [cli.md](cli.md) | Exit codes stable; options provisional |
 | `CASTLE_*` variables | [ci-variables.md](ci-variables.md) | Provisional |
 | Core Java API (`Castle`) | Javadoc | Provisional; the five functions are what every surface uses |

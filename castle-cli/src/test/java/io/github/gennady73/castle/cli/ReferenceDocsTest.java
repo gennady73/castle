@@ -50,8 +50,8 @@ class ReferenceDocsTest {
     @Test
     void dataReferenceIsCurrent() {
         current("data-formats.md", ReferenceDocs.schemaReference("Data formats",
-                "The JSON files Castle reads and writes between steps: the catalog snapshot, the verdict, and\n"
-                        + "the approvals in and out. Castle ignores fields it does not know when reading.",
+                "The JSON files Castle reads and writes between steps: the catalog snapshot, the verdict, the\n"
+                        + "approvals in and out, and trial evidence. Castle ignores fields it does not know when reading.",
                 ReferenceDocs.DATA));
     }
 
@@ -173,6 +173,42 @@ class ReferenceDocsTest {
                 throw new AssertionError("castle approvals did not print JSON: " + json, e);
             }
         }
+    }
+
+    /**
+     * The data schemas describe Java records that Jackson writes as is. Their properties must be
+     * exactly the record components, so adding a field to a record without the schema fails here.
+     */
+    @Test
+    void dataSchemasMatchTheRecords() {
+        same("castle-verdict.schema.json", "", io.github.gennady73.castle.policy.Verdict.class);
+        same("castle-verdict.schema.json", "/properties/controls/items", io.github.gennady73.castle.policy.Verdict.ControlResult.class);
+        same("castle-verdict.schema.json", "/properties/requiredApprovals/items",
+                io.github.gennady73.castle.policy.Verdict.RequiredApproval.class);
+        same("castle-verdict.schema.json", "/definitions/finding", io.github.gennady73.castle.model.Finding.class);
+        same("castle-verdict.schema.json", "/definitions/range", io.github.gennady73.castle.model.SourceRange.class);
+        same("castle-approval-result.schema.json", "", io.github.gennady73.castle.approval.ApprovalResult.class);
+        same("castle-approval-result.schema.json", "/properties/items/items",
+                io.github.gennady73.castle.approval.ApprovalResult.Item.class);
+        same("castle-approvals.schema.json", "", io.github.gennady73.castle.approval.Approvals.class);
+        same("castle-catalog.schema.json", "", io.github.gennady73.castle.catalog.Catalog.class);
+        same("castle-catalog.schema.json", "/properties/teams/items", io.github.gennady73.castle.catalog.Catalog.Team.class);
+        same("castle-catalog.schema.json", "/properties/topics/items", io.github.gennady73.castle.catalog.Catalog.Topic.class);
+        same("castle-catalog.schema.json", "/properties/breakGlass/items",
+                io.github.gennady73.castle.catalog.Catalog.BreakGlass.class);
+        same("castle-evidence.schema.json", "", io.github.gennady73.castle.trial.Evidence.class);
+        same("castle-evidence.schema.json", "/properties/checks/items", io.github.gennady73.castle.trial.Evidence.Check.class);
+    }
+
+    private static void same(String schemaFile, String pointer, Class<? extends Record> type) {
+        JsonNode node = ReferenceDocs.readJson(ReferenceDocs.SCHEMAS.resolve(schemaFile)).at(pointer);
+        Set<String> inSchema = new TreeSet<>();
+        node.path("properties").fieldNames().forEachRemaining(inSchema::add);
+        Set<String> inRecord = new TreeSet<>();
+        for (var c : type.getRecordComponents()) {
+            inRecord.add(c.getName());
+        }
+        assertEquals(inRecord, inSchema, schemaFile + pointer + " does not match " + type.getSimpleName());
     }
 
     private static Path write(String yaml) {

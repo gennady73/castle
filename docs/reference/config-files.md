@@ -62,6 +62,16 @@ The settings may also sit at the top level, without `profile:`.
 | `profile.recertify` | object |  | How often data owners confirm access (access-recertified). |
 | `profile.recertify.days` | integer 1 to 365 |  | Default 90. |
 | `profile.recertify.byClassification` | map of integer 1 to 365 |  | Shorter periods per classification. Keys must be listed in classifications. |
+| `profile.trial` | object |  | Trial-run settings (ADR 0017). Thresholds a model does not set come from here. |
+| `profile.trial.required` | boolean |  | Whether approvals need passing trial evidence from level 3 (trial-run). Off while phase 3 rolls out. Default false. |
+| `profile.trial.durationSeconds` | integer 1 to 3600 |  | How long the load runs. Must be longer than warmupSeconds. Default 60. |
+| `profile.trial.warmupSeconds` | integer 0 to 600 |  | First seconds of the load, left out of the latency percentiles. Default 10. |
+| `profile.trial.minThroughputRatio` | number 0 to 1 |  | Share of the target rate a producer must reach. Default 0.95. |
+| `profile.trial.maxProduceP99Ms` | integer 1 to 600000 |  | p99 of send to broker acknowledgement, in milliseconds. Default 200. |
+| `profile.trial.maxEndToEndP99Ms` | integer 1 to 600000 |  | p99 of send to receipt by a consumer, in milliseconds. Default 1000. |
+| `profile.trial.maxErrorRate` | number 0 to 1 |  | Failed sends as a share of all sends. Default 0. |
+| `profile.trial.maxConsumerLag` | integer |  | Lag limit for consumers whose operation sets no maxConsumerLag. Default 10000. |
+| `profile.trial.feedMessagesPerSecond` | number 0.1 to 1000000 |  | Rate of the synthetic producer for topics the model only reads. Default 10. |
 | `profile.diagram` | object |  |  |
 | `profile.diagram.publish` | list of object |  | Where topology views are published (ADR 0015, 0016). |
 | `profile.diagram.publish[].to` | string | yes | Publisher name. |

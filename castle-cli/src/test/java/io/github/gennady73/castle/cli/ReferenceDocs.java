@@ -101,7 +101,8 @@ final class ReferenceDocs {
             new SchemaPage("castle-catalog.schema.json", "catalog.json"),
             new SchemaPage("castle-verdict.schema.json", "verdict.json"),
             new SchemaPage("castle-approvals.schema.json", "approvals.json"),
-            new SchemaPage("castle-approval-result.schema.json", "Approval result"));
+            new SchemaPage("castle-approval-result.schema.json", "Approval result"),
+            new SchemaPage("castle-evidence.schema.json", "evidence.json"));
 
     /** A page of field tables, one per schema. */
     static String schemaReference(String title, String intro, List<SchemaPage> pages) {

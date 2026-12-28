@@ -45,6 +45,10 @@ Every command of `castle.jar`, as `castle <command> --help` prints it.
 - [`castle scan`](#castle-scan)
 - [`castle scan drift`](#castle-scan-drift)
 - [`castle scan unused`](#castle-scan-unused)
+- [`castle trial`](#castle-trial)
+- [`castle trial plan`](#castle-trial-plan)
+- [`castle trial run`](#castle-trial-run)
+- [`castle trial evidence`](#castle-trial-evidence)
 
 ### castle
 
@@ -77,18 +81,26 @@ Commands:
                access-recertified control:
   scan       Scheduled runtime controls. They read the cluster through the
                Kafka Admin API and
+  trial      Evidence before approval: plan a trial run from the model, run it
+               in the trial tier,
 ```
 
 ### castle check
 
 ```text
-Usage: castle check [-hV] [--offline] [--catalog=<catalog>] [--format=<format>]
-                    [--out=<out>] [--profile=<profile>]
-                    [--registry-url=<registryUrl>] <model>
+Usage: castle check [-hV] [--offline] [--base=<base>] [--catalog=<catalog>]
+                    [--format=<format>] [--out=<out>] [--profile=<profile>]
+                    [--registry-url=<registryUrl>] [--readers=<readers>[,
+                    <readers>...]]... <model>
 Run the request check on a model.
 Exit codes: 0 PASS, 1 FAIL, 3 NEEDS_APPROVAL, 2 bad input.
       <model>               The model: an AsyncAPI 3 file with x-castle
                               extensions.
+      --base=<base>         The model before the change, such as the merge
+                              request's base version. With it,
+                            the check sees topics the change removes and
+                              partition counts it changes.
+                            A missing file means a new model.
       --catalog=<catalog>   Catalog snapshot (JSON). Default: empty.
       --format=<format>     text, json or markdown (for a merge request
                               comment). Default: text.
@@ -98,6 +110,10 @@ Exit codes: 0 PASS, 1 FAIL, 3 NEEDS_APPROVAL, 2 bad input.
       --out=<out>           Also write the verdict JSON to this file.
       --profile=<profile>   Organization profile (YAML). Default: level 1, no
                               limits.
+      --readers=<readers>[,<readers>...]
+                            Other services' models (files or directories), to
+                              find who reads a removed or repartitioned topic.
+                            The model being checked is skipped.
       --registry-url=<registryUrl>
                             Schema registry (Confluent-compatible API root) for
                               schema-compatible. Default: the profile's
@@ -111,7 +127,8 @@ Exit codes: 0 PASS, 1 FAIL, 3 NEEDS_APPROVAL, 2 bad input.
 
 ```text
 Usage: castle approvals [-hV] --approvals=<approvals> [--catalog=<catalog>]
-                        [--format=<format>] --verdict=<verdict>
+                        [--evidence=<evidence>] [--format=<format>]
+                        --verdict=<verdict>
 Decide whether a merge request's approvals satisfy its verdict.
 The requester never counts. Exit codes: 0 MERGEABLE, 3 WAITING, 1 BLOCKED, 2
 bad input.
@@ -119,6 +136,8 @@ bad input.
                             JSON: {"requester": "login", "modelHash":
                               "sha256:...", "approvers": ["login"]}
       --catalog=<catalog>   Catalog snapshot (JSON), for team membership.
+      --evidence=<evidence> evidence.json from 'castle trial evidence'. Needed
+                              from level 3 when the profile sets trial.required.
       --format=<format>     text or json.
   -h, --help                Show this help message and exit.
   -V, --version             Print version information and exit.
@@ -289,17 +308,26 @@ Production clusters are refused: production is described by Git (ADR 0009).
 ### castle generate
 
 ```text
-Usage: castle generate [-hV] [--check] [--catalog=<catalog>] [--out=<out>]
-                       --profile=<profile> [--target=<target>] <model>
+Usage: castle generate [-hV] [--check] [--base=<base>] [--catalog=<catalog>]
+                       [--out=<out>] --profile=<profile> [--target=<target>]
+                       <model>
 Generate platform resources from a model (ADR 0010).
 Runs the check first and refuses a model that fails it.
 Target strimzi writes KafkaTopic and KafkaUser resources; target registry writes
 a schema registration Job. Settings come from the profile's generators.<target>
 section. Files are only written, never applied. With --check, nothing is
 written:
-exit 1 if the files under --out differ from what would be generated.
+exit 1 if the files under --out differ from what would be generated, or, with
+--base,
+when a file the model no longer generates is still there.
       <model>               The model: an AsyncAPI 3 file with x-castle
                               extensions.
+      --base=<base>         With --check: the model before the change, such as
+                              the merge request's base version.
+                            A file it generated that the model no longer
+                              generates must be deleted from --out;
+                            a file left behind keeps the topic or user on the
+                              cluster. A missing file means a new model.
       --catalog=<catalog>   Catalog snapshot (JSON). Topics another team owns
                               get ACLs only.
       --check               Compare with the files under --out instead of
@@ -342,14 +370,16 @@ Commands:
 
 ```text
 Usage: castle gitlab gate [-hV] [--[no-]note] [--api-url=<apiUrl>]
-                          [--catalog=<catalog>] [--mr=<mr>] [--out=<out>]
-                          [--project=<project>] [--token-env=<tokenEnv>]
-                          --verdict=<verdict>
+                          [--catalog=<catalog>] [--evidence=<evidence>]
+                          [--mr=<mr>] [--out=<out>] [--project=<project>]
+                          [--token-env=<tokenEnv>] --verdict=<verdict>
 The approval gate job: read the merge request's approvals, decide with
 Castle's rules, update Castle's approvals note, and exit 0 MERGEABLE,
 3 WAITING or 1 BLOCKED. Approvals older than the head commit are ignored.
       --api-url=<apiUrl>    GitLab API v4 root. Default: $CI_API_V4_URL.
       --catalog=<catalog>   Catalog snapshot (JSON), for team membership.
+      --evidence=<evidence> evidence.json from 'castle trial evidence', when
+                              the pipeline ran a trial.
   -h, --help                Show this help message and exit.
       --mr=<mr>             Merge request IID. Default: $CI_MERGE_REQUEST_IID.
       --[no-]note           Post or update the approvals note on the merge
@@ -389,8 +419,9 @@ update it.
 ```text
 Usage: castle gitlab sweep [-hV] [--[no-]note] [--api-url=<apiUrl>]
                            [--catalog=<catalog>] [--check-job=<checkJob>]
+                           [--evidence-artifact=<evidenceArtifact>]
                            [--gate-job=<gateJob>] [--project=<project>]
-                           [--token-env=<tokenEnv>]
+                           [--token-env=<tokenEnv>] [--trial-job=<trialJob>]
                            [--verdict-artifact=<verdictArtifact>]
 Run from a scheduled pipeline: for each open merge request whose newest
 pipeline has a failed gate job, re-evaluate the approvals and retry the job
@@ -398,6 +429,9 @@ when they are now enough.
       --api-url=<apiUrl>     GitLab API v4 root. Default: $CI_API_V4_URL.
       --catalog=<catalog>    Catalog snapshot (JSON), for team membership.
       --check-job=<checkJob> Name of the check job. Default: castle-check.
+      --evidence-artifact=<evidenceArtifact>
+                             Path of evidence.json in the trial job's
+                               artifacts. Default: castle/evidence.json.
       --gate-job=<gateJob>   Name of the gate job. Default: castle-approvals.
   -h, --help                 Show this help message and exit.
       --[no-]note            Update the approvals note of each merge request it
@@ -405,6 +439,8 @@ when they are now enough.
       --project=<project>    Project id or path. Default: $CI_PROJECT_ID.
       --token-env=<tokenEnv> Variable that holds the access token. Default:
                                CASTLE_GITLAB_TOKEN.
+      --trial-job=<trialJob> Name of the trial job, when pipelines run one (for
+                               example castle-trial).
   -V, --version              Print version information and exit.
       --verdict-artifact=<verdictArtifact>
                              Path of verdict.json in the check job's artifacts.
@@ -506,14 +542,17 @@ Commands:
 
 ```text
 Usage: castle github gate [-hV] [--[no-]comment] [--api-url=<apiUrl>]
-                          [--catalog=<catalog>] [--pr=<pr>] [--repo=<repo>]
-                          [--token-env=<tokenEnv>] --verdict=<verdict>
+                          [--catalog=<catalog>] [--evidence=<evidence>]
+                          [--pr=<pr>] [--repo=<repo>] [--token-env=<tokenEnv>]
+                          --verdict=<verdict>
 The approval gate: read the pull request's reviews, decide with Castle's rules,
 update Castle's approvals comment, and exit 0 MERGEABLE, 3 WAITING or 1 BLOCKED.
 Only a reviewer's latest decision on the head commit counts.
       --api-url=<apiUrl>    GitHub REST root. Default: $GITHUB_API_URL or https:
                               //api.github.com.
       --catalog=<catalog>   Catalog snapshot (JSON), for team membership.
+      --evidence=<evidence> evidence.json from 'castle trial evidence', when
+                              the pipeline ran a trial.
   -h, --help                Show this help message and exit.
       --[no-]comment        Post or update the approvals comment. Default: on.
       --pr=<pr>             Pull request number. Default: from the event in
@@ -774,4 +813,90 @@ and not in the prod catalog. For dev and test clusters; a warning only.
       --prod-catalog=<prodCatalog>
                       The prod catalog: topics in it are never candidates.
   -V, --version       Print version information and exit.
+```
+
+### castle trial
+
+```text
+Usage: castle trial [-hV] [COMMAND]
+Evidence before approval: plan a trial run from the model, run it in the trial
+tier,
+and turn the measurements into evidence tied to the model hash.
+  -h, --help      Show this help message and exit.
+  -V, --version   Print version information and exit.
+Commands:
+  plan      Derive the trial plan: load from x-castle-rates, thresholds from
+              the profile, negative tests from x-castle-access.
+  run       Run a plan in the trial tier with the Kafka Java client. Synthetic
+              data only.
+  evidence  Turn a plan and measurements into evidence: pass or fail per
+              threshold and negative test.
+```
+
+### castle trial plan
+
+```text
+Usage: castle trial plan [-hV] [--out=<out>] [--profile=<profile>] <model>
+Derive the trial plan: load from x-castle-rates, thresholds from the profile,
+negative tests from x-castle-access.
+      <model>               The model.
+  -h, --help                Show this help message and exit.
+      --out=<out>           Write the plan as JSON here. Default: print it.
+      --profile=<profile>   Organization profile, for the trial thresholds.
+  -V, --version             Print version information and exit.
+```
+
+### castle trial run
+
+```text
+Usage: castle trial run [-hV] [--bootstrap=<bootstrap>]
+                        [--client-config=<clientConfig>]
+                        [--credentials=<credentials>] [--duration=<duration>]
+                        [--evidence=<evidence>] --out=<out> --plan=<plan>
+                        [--run-id=<runId>] [--tier=<tier>]
+Run a plan in the trial tier with the Kafka Java client. Synthetic data only.
+Credentials per principal come from --credentials: <principal>.properties, or a
+mounted
+Strimzi user Secret folder <principal>/ (SCRAM sasl.jaas.config, or TLS user.
+p12 + user.password).
+      --bootstrap=<bootstrap>
+                         Bootstrap servers of the trial tier's Kafka.
+      --client-config=<clientConfig>
+                         Common client properties: security.protocol, trust
+                           store, and so on.
+      --credentials=<credentials>
+                         Folder with each principal's credentials.
+      --duration=<duration>
+                         Override the plan's duration, in seconds (for a smoke
+                           test; the evidence records it).
+      --evidence=<evidence>
+                         Also evaluate and write evidence.json here.
+  -h, --help             Show this help message and exit.
+      --out=<out>        Write the measurements as JSON here.
+      --plan=<plan>      plan.json from 'castle trial plan --out'.
+      --run-id=<runId>   Run id. Default: $CI_PIPELINE_ID-$CI_JOB_ID,
+                           $GITHUB_RUN_ID, or the start time.
+      --tier=<tier>      Where it runs, for the evidence. Default:
+                           $CASTLE_TRIAL_TIER or the bootstrap address.
+  -V, --version          Print version information and exit.
+```
+
+### castle trial evidence
+
+```text
+Usage: castle trial evidence [-hV] [--format=<format>] [--link=<link>]
+                             --measurements=<measurements> [--out=<out>]
+                             --plan=<plan>
+Turn a plan and measurements into evidence: pass or fail per threshold and
+negative test.
+Exit codes: 0 PASS, 1 FAIL, 2 bad input.
+      --format=<format>   markdown or json. Default: markdown.
+  -h, --help              Show this help message and exit.
+      --link=<link>       Where the full evidence is kept, such as the CI
+                            artifact URL.
+      --measurements=<measurements>
+                          measurements.json from 'castle trial run'.
+      --out=<out>         Write evidence.json here.
+      --plan=<plan>       plan.json.
+  -V, --version           Print version information and exit.
 ```
